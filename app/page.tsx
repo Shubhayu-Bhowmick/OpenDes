@@ -1,11 +1,12 @@
 import { Hero } from "@/components/landing/hero";
-import { SiteHeader } from "@/components/landing/site-header";
+import { Nav } from "@/components/landing/nav";
 import {
-  Faq,
-  FinalCta,
+  ExamplesPanel,
   Features,
+  FinalCta,
   HowItWorks,
-  RateList,
+  Questions,
+  Rates,
   SiteFooter,
 } from "@/components/landing/sections";
 
@@ -14,17 +15,18 @@ export default function Home() {
     <>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[10px] focus:bg-ink focus:px-4 focus:py-2 focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-fg focus:px-4 focus:py-2 focus:text-bg"
       >
         Skip to content
       </a>
-      <SiteHeader />
+      <Nav />
       <main id="main">
         <Hero />
-        <Features />
+        <ExamplesPanel />
         <HowItWorks />
-        <RateList />
-        <Faq />
+        <Features />
+        <Rates />
+        <Questions />
         <FinalCta />
       </main>
       <SiteFooter />

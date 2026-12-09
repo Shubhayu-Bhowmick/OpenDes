@@ -1,25 +1,34 @@
 import "server-only";
 import { neon } from "@neondatabase/serverless";
 
-// Temporary: creates the table on first use. Replace with a Drizzle migration
-// when the database layer is set up.
+/*
+  Temporary: creates the table on first use. Replace with a Drizzle
+  migration once the schema lands.
+*/
 let tableReady: Promise<unknown> | undefined;
 
 export type AddResult = "saved" | "unavailable";
 
-export async function addToWaitlist(email: string): Promise<AddResult> {
+export type WaitlistEntry = {
+  email: string;
+  prompt?: string;
+  language?: "en" | "hi" | "both";
+};
+
+export async function addToWaitlist(entry: WaitlistEntry): Promise<AddResult> {
   const url = process.env.DATABASE_URL;
   if (!url) return "unavailable";
-
   const sql = neon(url);
 
-  tableReady ??= sql`
-    CREATE TABLE IF NOT EXISTS waitlist (
+  tableReady ??= (async () => {
+    await sql`CREATE TABLE IF NOT EXISTS waitlist (
       id bigserial PRIMARY KEY,
       email text NOT NULL UNIQUE,
       created_at timestamptz NOT NULL DEFAULT now()
-    )
-  `;
+    )`;
+    await sql`ALTER TABLE waitlist ADD COLUMN IF NOT EXISTS prompt text`;
+    await sql`ALTER TABLE waitlist ADD COLUMN IF NOT EXISTS language text`;
+  })();
   try {
     await tableReady;
   } catch (error) {
@@ -27,9 +36,14 @@ export async function addToWaitlist(email: string): Promise<AddResult> {
     throw error;
   }
 
+  const prompt = entry.prompt ?? null;
+  const language = entry.language ?? null;
   await sql`
-    INSERT INTO waitlist (email) VALUES (${email})
-    ON CONFLICT (email) DO NOTHING
+    INSERT INTO waitlist (email, prompt, language)
+    VALUES (${entry.email}, ${prompt}, ${language})
+    ON CONFLICT (email) DO UPDATE SET
+      prompt = COALESCE(EXCLUDED.prompt, waitlist.prompt),
+      language = COALESCE(EXCLUDED.language, waitlist.language)
   `;
   return "saved";
 }

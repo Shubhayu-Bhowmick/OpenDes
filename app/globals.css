@@ -4,19 +4,42 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+  OpenDes design system. See docs/DESIGN.md.
+  One dark theme for the site and the app. Surfaces step up in lightness,
+  borders are hairlines of white, and colour comes from one "subah"
+  (sunrise) glow: neel sky over a kesar and haldi horizon.
+*/
+
 @theme inline {
+  /* Surfaces and text */
+  --color-bg: var(--bg);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+
   /* Brand */
-  --color-chuna: var(--chuna);
-  --color-ink: var(--ink);
   --color-neel: var(--neel);
+  --color-neel-deep: var(--neel-deep);
+  --color-kesar: var(--kesar);
   --color-haldi: var(--haldi);
   --color-mehndi: var(--mehndi);
+  --color-ink: var(--ink);
 
-  /* Type: one family for the page, Devanagari falls back to the system font */
+  /* Type */
   --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui,
     "Noto Sans Devanagari", "Segoe UI", sans-serif;
   --font-heading: var(--font-sans);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Motion */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
 
   /* shadcn tokens */
   --color-background: var(--background);
@@ -50,89 +73,66 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-2xl: 32px;
+  --radius-3xl: 40px;
 }
 
 :root {
-  /* Brand palette. chuna = lime-wash white, neel = laundry-blue, haldi = turmeric */
-  --chuna: #f2f3ee;
-  --ink: #10121c;
-  --neel: #1b2cc1;
-  --haldi: #f5b700;
-  --mehndi: #2f6b3c;
+  color-scheme: dark;
 
-  --background: var(--chuna);
-  --foreground: var(--ink);
-  --card: #ffffff;
-  --card-foreground: var(--ink);
-  --popover: #ffffff;
-  --popover-foreground: var(--ink);
-  --primary: var(--neel);
-  --primary-foreground: #ffffff;
-  --secondary: #e4e6f6;
-  --secondary-foreground: var(--ink);
-  --muted: #e6e8df;
-  --muted-foreground: #4a4f63;
-  --accent: #e4e6f6;
-  --accent-foreground: var(--ink);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: #d3d6cb;
-  --input: #d3d6cb;
+  --bg: #0a0b10;
+  --surface-1: #111219;
+  --surface-2: #181a22;
+  --surface-3: #21232d;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.14);
+  --fg: #f3f3f5;
+  --fg-muted: #a5a7b4;
+  --fg-subtle: #6f7281;
+
+  --neel: #4a58ff;
+  --neel-deep: #1b2cc1;
+  --kesar: #ff7a2f;
+  --haldi: #f5b700;
+  --mehndi: #3fae68;
+  --ink: #0a0b10;
+
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --card: var(--surface-1);
+  --card-foreground: var(--fg);
+  --popover: var(--surface-2);
+  --popover-foreground: var(--fg);
+  --primary: var(--fg);
+  --primary-foreground: var(--bg);
+  --secondary: var(--surface-3);
+  --secondary-foreground: var(--fg);
+  --muted: var(--surface-2);
+  --muted-foreground: var(--fg-muted);
+  --accent: var(--surface-3);
+  --accent-foreground: var(--fg);
+  --destructive: #ff6b5e;
+  --border: var(--line);
+  --input: var(--line-strong);
   --ring: var(--neel);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --radius: 0.875rem;
+  --sidebar: var(--surface-1);
+  --sidebar-foreground: var(--fg);
+  --sidebar-primary: var(--fg);
+  --sidebar-primary-foreground: var(--bg);
+  --sidebar-accent: var(--surface-3);
+  --sidebar-accent-foreground: var(--fg);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--neel);
 }
 
 @layer base {
@@ -142,29 +142,156 @@
   html {
     @apply font-sans;
     scroll-behavior: smooth;
-    scroll-padding-top: 4.5rem;
+    scroll-padding-top: 5rem;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-bg text-fg;
     font-size: 1.0625rem;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  ::selection {
+    background: rgb(74 88 255 / 0.45);
+    color: #fff;
   }
   :focus-visible {
-    outline: 3px solid var(--neel);
+    outline: 2px solid var(--neel);
     outline-offset: 3px;
   }
 }
 
-/* Headline voice: condensed and heavy, like a painted shop board */
+/* Headings: normal width, semibold, tight. Calm rather than loud. */
 @utility font-display {
-  font-stretch: 75%;
-  font-weight: 800;
-  letter-spacing: -0.012em;
-  line-height: 0.98;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
 }
 
-/* The demo phone builds its site section by section. Replays when the example changes. */
+/* ---------- Subah: the ambient sunrise behind the composer ---------- */
+
+.subah {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--bg);
+}
+
+.subah__layer {
+  position: absolute;
+  will-change: transform;
+}
+
+/* Wide neel sky, fading out in many small steps so no edge shows. */
+.subah__sky {
+  inset: -10% -25% -15%;
+  background: radial-gradient(
+    closest-side at 50% 70%,
+    rgb(46 58 236 / 0.92) 0%,
+    rgb(46 58 236 / 0.62) 30%,
+    rgb(46 58 236 / 0.3) 55%,
+    rgb(46 58 236 / 0.1) 78%,
+    transparent 100%
+  );
+  animation: subah-drift-a 26s var(--ease-in-out-soft) infinite alternate;
+}
+
+/* Kesar horizon, rising from just behind the panel. */
+.subah__sun {
+  inset: 40% -20% -20%;
+  background: radial-gradient(
+    closest-side at 50% 60%,
+    rgb(255 112 48 / 0.95) 0%,
+    rgb(255 92 72 / 0.6) 32%,
+    rgb(214 64 120 / 0.25) 62%,
+    rgb(120 60 200 / 0.08) 82%,
+    transparent 100%
+  );
+  animation: subah-drift-b 20s var(--ease-in-out-soft) infinite alternate;
+}
+
+/* Haldi core of the sun. */
+.subah__core {
+  inset: 62% 25% -12%;
+  background: radial-gradient(
+    closest-side at 50% 58%,
+    rgb(255 196 72 / 0.85) 0%,
+    rgb(255 160 60 / 0.35) 50%,
+    transparent 100%
+  );
+  animation: subah-breathe 9s var(--ease-in-out-soft) infinite alternate;
+}
+
+.subah__fade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      to bottom,
+      var(--bg) 0%,
+      rgb(10 11 16 / 0.85) 12%,
+      rgb(10 11 16 / 0.35) 32%,
+      rgb(10 11 16 / 0) 48%
+    ),
+    linear-gradient(to top, var(--bg) 0%, rgb(10 11 16 / 0) 16%);
+}
+
+.grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.09;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+@keyframes subah-drift-a {
+  from {
+    transform: translate3d(-5%, 2%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(5%, -3%, 0) scale(1.08);
+  }
+}
+
+@keyframes subah-drift-b {
+  from {
+    transform: translate3d(4%, 0, 0) scale(1.05);
+  }
+  to {
+    transform: translate3d(-4%, -2%, 0) scale(0.97);
+  }
+}
+
+@keyframes subah-breathe {
+  from {
+    opacity: 0.75;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+/* ---------- Entrances ---------- */
+
+/* Soft blur-in for the first screen. Children set --d for their delay. */
+.rise {
+  animation: rise 1100ms var(--ease-soft) both;
+  animation-delay: calc(var(--d, 0) * 90ms + 80ms);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(14px);
+  }
+}
+
+/* Example sites build up section by section when they appear. */
 @keyframes assemble {
   from {
     opacity: 0;
@@ -177,112 +304,17 @@
 }
 
 .assemble {
-  animation: assemble 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  animation-delay: calc(var(--i, 0) * 120ms);
-}
-
-/* Hero demo: the message types in, the screen builds, then the site assembles. */
-.type-char {
-  opacity: 0;
-  animation:
-    char-in 1ms linear forwards,
-    caret-blip var(--char-ms, 24ms) linear;
-  animation-delay: calc(var(--c, 0) * var(--char-ms, 24ms));
-}
-
-@keyframes char-in {
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes caret-blip {
-  0%,
-  100% {
-    box-shadow: 2px 0 0 var(--neel);
-  }
-}
-
-.demo-shimmer {
-  background: linear-gradient(90deg, #e6e8f0 0%, #f7f8fc 50%, #e6e8f0 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1s linear infinite;
-}
-
-@keyframes shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -100% 0;
-  }
-}
-
-.demo-scan {
-  animation: scan 1200ms cubic-bezier(0.45, 0, 0.25, 1) forwards;
-}
-
-@keyframes scan {
-  from {
-    transform: translateY(-110px);
-  }
-  to {
-    transform: translateY(580px);
-  }
-}
-
-.demo-fade {
-  animation: demo-fade 260ms ease-out both;
-}
-
-@keyframes demo-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-.demo-progress {
-  transform-origin: left;
-  animation-name: progress;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
-}
-
-@keyframes progress {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-.phone-in {
-  animation: phone-in 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-@keyframes phone-in {
-  from {
-    opacity: 0;
-    transform: translateY(28px) scale(0.97);
-  }
+  animation: assemble 600ms var(--ease-soft) both;
+  animation-delay: calc(var(--i, 0) * 110ms);
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .assemble,
-  .demo-scan,
-  .demo-fade,
-  .phone-in {
-    animation: none;
-  }
-  .type-char {
-    opacity: 1;
-    animation: none;
-  }
-  .demo-shimmer {
+  .subah__layer,
+  .rise,
+  .assemble {
     animation: none;
   }
 }

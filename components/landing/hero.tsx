@@ -1,30 +1,46 @@
-import { HeroDemo } from "./hero-demo";
-import { WaitlistForm } from "./waitlist-form";
+import type { CSSProperties } from "react";
+import { ChevronRight } from "lucide-react";
+import { Subah } from "@/components/ambient/subah";
+import { Composer } from "@/components/composer/composer";
+import { PromptChips } from "@/components/examples/prompt-chips";
+
+const d = (n: number) => ({ "--d": n }) as CSSProperties;
 
 export function Hero() {
   return (
-    <section id="top" className="grid lg:grid-cols-12">
-      <div className="px-6 py-14 sm:py-20 lg:col-span-7 lg:py-24 lg:pl-[max(1.5rem,calc((100vw-72rem)/2+1.5rem))] lg:pr-14">
-        <h1 className="font-display text-[clamp(3.6rem,9vw,7.4rem)]">
-          Your business website, from one message.
+    <section
+      id="top"
+      className="relative isolate flex min-h-[100svh] flex-col items-center px-5 pb-44 pt-32 sm:pt-40"
+    >
+      <Subah />
+      <div className="relative z-10 flex w-full max-w-[760px] flex-col items-center text-center">
+        <a
+          href="#rates"
+          style={d(0)}
+          className="rise group inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] py-1.5 pl-4 pr-3 text-[14px] text-fg-muted backdrop-blur-md transition-colors duration-300 hover:border-white/20 hover:text-fg"
+        >
+          Websites for Indian businesses, from ₹499
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 transition-transform duration-300 group-hover:translate-x-0.5"
+          />
+        </a>
+        <h1
+          style={d(1)}
+          className="rise font-display mt-7 max-w-[16ch] text-[clamp(2.6rem,6.4vw,4.6rem)]"
+        >
+          Build your business website by chatting.
         </h1>
-        <p className="mt-7 max-w-[34ch] text-[1.35rem] leading-snug">
-          Tell OpenDes what you sell and where you are. It builds a fast site in
-          Hindi or English. You pay once, from ₹499.
+        <p style={d(2)} className="rise mt-5 max-w-[44ch] text-[1.15rem] leading-relaxed text-fg-muted">
+          Describe your shop, clinic or class in one message. OpenDes builds a fast
+          site in Hindi or English.
         </p>
-        <div id="waitlist" className="mt-9">
-          <WaitlistForm id="hero" />
+        <div style={d(3)} className="rise mt-10 w-full">
+          <Composer variant="landing" />
         </div>
-        <p className="mt-10 max-w-[44ch] text-muted-foreground">
-          For shops, clinics, classes, freelancers and first-time founders.
-        </p>
-      </div>
-      <div className="relative flex items-center justify-center overflow-hidden bg-neel px-6 py-12 lg:col-span-5 lg:items-start lg:py-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 [background-image:radial-gradient(rgba(255,255,255,0.16)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_at_center,black_25%,transparent_72%)]"
-        />
-        <HeroDemo />
+        <div style={d(4)} className="rise mt-6">
+          <PromptChips />
+        </div>
       </div>
     </section>
   );

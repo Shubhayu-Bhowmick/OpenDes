@@ -1,85 +1,69 @@
-import { WaitlistForm } from "./waitlist-form";
-import { Wordmark } from "./site-header";
+import {
+  Gauge,
+  Globe,
+  Languages,
+  MessagesSquare,
+  PhoneCall,
+  type LucideIcon,
+} from "lucide-react";
+import { Subah } from "@/components/ambient/subah";
+import { Wordmark } from "@/components/brand/logo";
+import { ExampleCard } from "@/components/examples/example-card";
+import { EXAMPLES } from "@/components/examples/data";
+import { Faq } from "./faq";
+import { StartButton } from "./start-button";
 
-const wrap = "mx-auto max-w-6xl px-6";
+const wrap = "mx-auto w-full max-w-[1240px] px-5 sm:px-6";
 
-function SectionHeading({
-  id,
-  children,
-  note,
-}: {
-  id: string;
-  children: React.ReactNode;
-  note?: string;
-}) {
+function Heading({ id, title, lead }: { id: string; title: string; lead?: string }) {
   return (
-    <div className="lg:col-span-4">
-      <h2 id={id} className="font-display text-[clamp(2.6rem,5vw,4rem)]">
-        {children}
+    <div className="max-w-[40rem]">
+      <h2 id={id} className="font-display text-[clamp(2rem,4.2vw,3.2rem)]">
+        {title}
       </h2>
-      {note ? (
-        <p className="mt-5 max-w-[30ch] text-muted-foreground">{note}</p>
-      ) : null}
+      {lead ? <p className="mt-4 text-[1.1rem] text-fg-muted">{lead}</p> : null}
     </div>
   );
 }
 
-const FEATURES = [
-  [
-    "Loads fast on slow data",
-    "Pages stay small, and every photo is shrunk before it goes live.",
-  ],
-  [
-    "Calls and WhatsApp in one tap",
-    "Every site puts call and WhatsApp buttons where visitors look first.",
-  ],
-  [
-    "Hindi, English, or both",
-    "Write in either language, or use both on the same page.",
-  ],
-  [
-    "Change it by chatting",
-    "Say “make the prices bigger” or “add Sunday hours” and watch it update.",
-  ],
-  [
-    "Your own address",
-    "Start on a free OpenDes address. Connect your .in or .com domain when you're ready.",
-  ],
-] as const;
+/* ---------- Example panel: rises over the hero glow ---------- */
 
-export function Features() {
+export function ExamplesPanel() {
   return (
-    <section aria-labelledby="features-title" className="border-t border-border">
-      <div className={`${wrap} grid gap-10 py-20 lg:grid-cols-12 lg:gap-12 lg:py-28`}>
-        <SectionHeading id="features-title">
-          Built for the phones your customers use.
-        </SectionHeading>
-        <dl className="lg:col-span-8">
-          {FEATURES.map(([term, text]) => (
-            <div
-              key={term}
-              className="grid gap-1 border-t border-ink/15 py-5 sm:grid-cols-[15rem_1fr] sm:gap-8 last:border-b"
-            >
-              <dt className="text-[1.3rem] font-semibold leading-tight">
-                {term}
-              </dt>
-              <dd className="max-w-[52ch] text-[1.05rem] text-ink/80">{text}</dd>
-            </div>
+    <section
+      id="examples"
+      aria-labelledby="examples-title"
+      className="relative z-10 -mt-32 px-3 sm:px-5"
+    >
+      <div className="mx-auto max-w-[1280px] rounded-[34px] border border-line bg-surface-1/90 p-3 shadow-[0_-40px_100px_-30px_rgba(0,0,0,0.7)] backdrop-blur-2xl sm:p-5">
+        <div className="flex flex-col gap-2 px-2 pb-5 pt-3 sm:flex-row sm:items-end sm:justify-between sm:px-3">
+          <h2 id="examples-title" className="text-[1.375rem] font-semibold tracking-[-0.02em]">
+            Example sites
+          </h2>
+          <p className="text-[14px] text-fg-subtle">
+            Imaginary businesses. Yours uses your name, photos and words.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {EXAMPLES.map((example, index) => (
+            <ExampleCard key={example.id} index={index} />
           ))}
-        </dl>
+        </div>
       </div>
     </section>
   );
 }
 
+/* ---------- How it works ---------- */
+
 const STEPS = [
   [
     "Describe your business",
-    "Your business name, what you sell, your city and a phone number. Add photos and a logo if you have them.",
+    "Your name, what you sell, your city and a phone number. Add photos and a logo if you have them.",
   ],
   [
     "Look at the preview",
-    "Ask for changes in plain words until it feels right. Each change shows up straight away.",
+    "Ask for changes in plain words until it feels right. Each change shows up in a few seconds.",
   ],
   [
     "Publish",
@@ -89,35 +73,24 @@ const STEPS = [
 
 export function HowItWorks() {
   return (
-    <section
-      id="how"
-      aria-labelledby="how-title"
-      className="border-t border-border"
-    >
-      <div className={`${wrap} grid gap-10 py-20 lg:grid-cols-12 lg:gap-12 lg:py-28`}>
-        <SectionHeading id="how-title">
-          From message to live site in three steps.
-        </SectionHeading>
-        <ol className="lg:col-span-8">
+    <section id="how" aria-labelledby="how-title" className="py-28 sm:py-36">
+      <div className={wrap}>
+        <Heading
+          id="how-title"
+          title="From one message to a live site."
+          lead="No templates to pick and no editor to learn. You talk, OpenDes builds."
+        />
+        <ol className="mt-14 grid gap-3 md:grid-cols-3">
           {STEPS.map(([title, text], index) => (
             <li
               key={title}
-              className="grid grid-cols-[4.5rem_1fr] items-start gap-4 border-t border-ink/15 py-6 sm:grid-cols-[6.5rem_1fr] last:border-b"
+              className="rounded-[24px] border border-line bg-surface-1 p-6 sm:p-7"
             >
-              <span
-                aria-hidden="true"
-                className="font-display text-[4.5rem] leading-[0.85] text-neel sm:text-[6rem]"
-              >
+              <span className="grid size-9 place-items-center rounded-full bg-surface-3 text-[15px] font-semibold ring-1 ring-line-strong">
                 {index + 1}
               </span>
-              <div>
-                <h3 className="text-[1.5rem] font-semibold leading-tight">
-                  {title}
-                </h3>
-                <p className="mt-2 max-w-[48ch] text-[1.05rem] text-ink/80">
-                  {text}
-                </p>
-              </div>
+              <h3 className="mt-8 text-[1.3rem] font-semibold tracking-[-0.02em]">{title}</h3>
+              <p className="mt-2 text-fg-muted">{text}</p>
             </li>
           ))}
         </ol>
@@ -126,6 +99,45 @@ export function HowItWorks() {
   );
 }
 
+/* ---------- Features ---------- */
+
+const FEATURES: [LucideIcon, string, string][] = [
+  [Gauge, "Loads fast on slow data", "Pages stay small, and every photo is shrunk before it goes live."],
+  [PhoneCall, "Calls and WhatsApp in one tap", "Every site keeps call and WhatsApp buttons within thumb's reach."],
+  [Languages, "Hindi, English, or both", "Write in either language, or use both on the same page."],
+  [MessagesSquare, "Change it by chatting", "Say “make the prices bigger” or “add Sunday hours” and watch it update."],
+  [Globe, "Your own address", "Start on a free OpenDes address. Connect your .in or .com when you're ready."],
+];
+
+export function Features() {
+  return (
+    <section aria-labelledby="features-title" className="border-t border-line py-28 sm:py-36">
+      <div className={`${wrap} grid gap-14 lg:grid-cols-12`}>
+        <div className="lg:col-span-5">
+          <Heading
+            id="features-title"
+            title="Built for the phones your customers use."
+            lead="Most of your visitors arrive on a phone, often on patchy data. Every OpenDes site is made for that first."
+          />
+        </div>
+        <ul className="grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:col-span-7">
+          {FEATURES.map(([Icon, title, text]) => (
+            <li key={title}>
+              <span className="grid size-11 place-items-center rounded-[14px] bg-surface-2 text-fg ring-1 ring-line-strong">
+                <Icon className="size-5" strokeWidth={1.8} aria-hidden="true" />
+              </span>
+              <h3 className="mt-5 text-[1.125rem] font-semibold tracking-[-0.01em]">{title}</h3>
+              <p className="mt-1.5 text-fg-muted">{text}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- Rates ---------- */
+
 const RATES = [
   ["Your website, built and published", "one time", "₹499"],
   ["Free OpenDes address, hosting included", "for as long as you keep the site", "₹0"],
@@ -133,43 +145,38 @@ const RATES = [
   ["20 more changes by chat", "when you use up the first batch", "₹99"],
 ] as const;
 
-export function RateList() {
+export function Rates() {
   return (
-    <section
-      id="rates"
-      aria-labelledby="rates-title"
-      className="border-t border-border"
-    >
-      <div className={`${wrap} grid gap-10 py-20 lg:grid-cols-12 lg:gap-12 lg:py-28`}>
-        <SectionHeading
-          id="rates-title"
-          note="Prices are listed up front, in rupees, with nothing hidden."
-        >
-          Rates.
-        </SectionHeading>
-        <div className="lg:col-span-8">
-          <div className="rounded-[22px] border-2 border-ink bg-white p-6 sm:p-9">
-            <ul className="flex flex-col gap-6">
+    <section id="rates" aria-labelledby="rates-title" className="border-t border-line py-28 sm:py-36">
+      <div className={`${wrap} grid gap-14 lg:grid-cols-12`}>
+        <div className="lg:col-span-5">
+          <Heading
+            id="rates-title"
+            title="Simple rates, in rupees."
+            lead="Pay once for your site. Nothing monthly unless you add your own domain."
+          />
+        </div>
+        <div className="lg:col-span-7">
+          <div className="rounded-[28px] border border-line bg-surface-1 p-2">
+            <ul className="divide-y divide-line">
               {RATES.map(([item, note, price]) => (
-                <li key={item} className="flex items-end gap-3">
+                <li key={item} className="flex items-end gap-4 px-5 py-5 sm:px-6">
                   <div className="min-w-0">
-                    <p className="text-[1.15rem] font-semibold leading-snug">
-                      {item}
-                    </p>
-                    <p className="text-sm text-muted-foreground">{note}</p>
+                    <p className="text-[1.08rem] font-medium leading-snug">{item}</p>
+                    <p className="mt-0.5 text-[14px] text-fg-subtle">{note}</p>
                   </div>
                   <span
                     aria-hidden="true"
-                    className="mb-2 min-w-6 flex-1 border-b-2 border-dotted border-ink/40"
+                    className="mb-2 hidden min-w-6 flex-1 border-b border-dotted border-white/20 sm:block"
                   />
-                  <span className="font-display text-[2.6rem] leading-none">
+                  <span className="ml-auto text-[1.9rem] font-semibold leading-none tracking-[-0.03em]">
                     {price}
                   </span>
                 </li>
               ))}
             </ul>
           </div>
-          <p className="mt-4 text-sm text-muted-foreground">
+          <p className="mt-4 px-2 text-[14px] text-fg-subtle">
             Launch prices. They may change before OpenDes opens.
           </p>
         </div>
@@ -178,74 +185,48 @@ export function RateList() {
   );
 }
 
+/* ---------- Questions ---------- */
+
 const QUESTIONS = [
-  [
-    "Can I use OpenDes today?",
-    "Not yet. Join the waitlist and we'll send one email when it opens.",
-  ],
-  [
-    "What do I need to start?",
-    "Your business name, what you sell, your city, and a phone number for calls and WhatsApp. Photos and a logo help, and you can add them later.",
-  ],
-  [
-    "Do I need to know anything about websites?",
-    "No. If you can describe your business in a message, you can use OpenDes.",
-  ],
-  [
-    "Which languages does it support?",
-    "Hindi and English to begin with, on the same page if you like. More Indian languages come after that.",
-  ],
-  [
-    "Why is it so much cheaper than hiring a designer?",
-    "OpenDes builds from a tested set of layouts and styles instead of designing every site from scratch. That keeps the price low and the result consistent.",
-  ],
+  ["Can I use OpenDes today?", "Not yet. Write your message above and leave your email. We'll build your site first when it opens."],
+  ["What do I need to start?", "Your business name, what you sell, your city, and a phone number for calls and WhatsApp. Photos and a logo help, and you can add them later."],
+  ["Do I need to know anything about websites?", "No. If you can describe your business in a message, you can use OpenDes."],
+  ["Which languages does it support?", "Hindi and English to begin with, on the same page if you like. More Indian languages come after that."],
+  ["Why is it so much cheaper than hiring a designer?", "OpenDes builds from a tested set of layouts and styles instead of designing every site from scratch. That keeps the price low and the result consistent."],
 ] as const;
 
-export function Faq() {
+export function Questions() {
   return (
-    <section
-      id="faq"
-      aria-labelledby="faq-title"
-      className="border-t border-border"
-    >
-      <div className={`${wrap} grid gap-10 py-20 lg:grid-cols-12 lg:gap-12 lg:py-28`}>
-        <SectionHeading id="faq-title">Questions.</SectionHeading>
-        <div className="lg:col-span-8">
-          {QUESTIONS.map(([question, answer]) => (
-            <details
-              key={question}
-              className="group border-t border-ink/15 py-5 last:border-b"
-            >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-6 text-[1.2rem] font-semibold leading-snug [&::-webkit-details-marker]:hidden">
-                {question}
-                <span
-                  aria-hidden="true"
-                  className="font-display text-[2rem] leading-none text-neel transition-transform group-open:rotate-45 motion-reduce:transition-none"
-                >
-                  +
-                </span>
-              </summary>
-              <p className="mt-3 max-w-[56ch] text-ink/80">{answer}</p>
-            </details>
-          ))}
+    <section id="faq" aria-labelledby="faq-title" className="border-t border-line py-28 sm:py-36">
+      <div className={`${wrap} grid gap-14 lg:grid-cols-12`}>
+        <div className="lg:col-span-5">
+          <Heading id="faq-title" title="Questions." />
+        </div>
+        <div className="lg:col-span-7">
+          <Faq items={QUESTIONS} />
         </div>
       </div>
     </section>
   );
 }
 
+/* ---------- Closing call to action ---------- */
+
 export function FinalCta() {
   return (
-    <section aria-labelledby="cta-title" className="bg-ink text-chuna">
-      <div className={`${wrap} py-20 lg:py-28`}>
-        <h2
-          id="cta-title"
-          className="font-display max-w-[14ch] text-[clamp(3rem,7vw,5.5rem)]"
-        >
-          Get one email when OpenDes opens.
-        </h2>
-        <div className="mt-10">
-          <WaitlistForm id="cta" onDark />
+    <section aria-labelledby="cta-title" className="px-3 pb-3 sm:px-5 sm:pb-5">
+      <div className="relative isolate mx-auto max-w-[1280px] overflow-hidden rounded-[34px] border border-line px-6 pb-36 pt-28 text-center">
+        <Subah />
+        <div className="relative z-10 mx-auto flex max-w-[34rem] flex-col items-center">
+          <h2 id="cta-title" className="font-display text-[clamp(2.2rem,5vw,3.8rem)]">
+            Your website is one message away.
+          </h2>
+          <p className="mt-4 text-[1.1rem] text-fg-muted">
+            Tell us about your business. We&apos;ll build it first when OpenDes opens.
+          </p>
+          <div className="mt-9">
+            <StartButton>Write your message</StartButton>
+          </div>
         </div>
       </div>
     </section>
@@ -254,11 +235,9 @@ export function FinalCta() {
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-border">
-      <div className={`${wrap} flex items-center justify-between gap-4 py-8`}>
-        <Wordmark />
-        <p className="text-sm text-muted-foreground">© 2026 OpenDes</p>
-      </div>
+    <footer className={`${wrap} flex flex-col items-start justify-between gap-4 py-10 sm:flex-row sm:items-center`}>
+      <Wordmark />
+      <p className="text-[14px] text-fg-subtle">© 2026 OpenDes. Made in India.</p>
     </footer>
   );
 }

@@ -8,7 +8,11 @@ export type WaitlistState = {
   message: string;
 };
 
-const emailSchema = z.email().max(254);
+const schema = z.object({
+  email: z.email().max(254),
+  prompt: z.string().trim().max(2000).optional(),
+  language: z.enum(["en", "hi", "both"]).optional(),
+});
 
 export async function joinWaitlist(
   _previous: WaitlistState,
@@ -19,9 +23,13 @@ export async function joinWaitlist(
     return { status: "ok", message: "You're on the list." };
   }
 
-  const parsed = emailSchema.safeParse(
-    String(formData.get("email") ?? "").trim().toLowerCase(),
-  );
+  const prompt = String(formData.get("prompt") ?? "").trim();
+  const language = String(formData.get("language") ?? "");
+  const parsed = schema.safeParse({
+    email: String(formData.get("email") ?? "").trim().toLowerCase(),
+    prompt: prompt === "" ? undefined : prompt,
+    language: language === "" ? undefined : language,
+  });
   if (!parsed.success) {
     return {
       status: "error",
@@ -34,12 +42,11 @@ export async function joinWaitlist(
     if (result === "unavailable") {
       return {
         status: "error",
-        message:
-          "The waitlist isn't connected on this server yet. Try again later.",
+        message: "The waitlist isn't connected on this server yet. Try again later.",
       };
     }
   } catch {
-    // Log without the email address.
+    // Log without the email address or message.
     console.error("waitlist: could not save signup");
     return {
       status: "error",
@@ -49,6 +56,6 @@ export async function joinWaitlist(
 
   return {
     status: "ok",
-    message: "You're on the list. We'll send one email when OpenDes opens.",
+    message: "You're on the list. We'll build your site first and email you when it's ready.",
   };
 }

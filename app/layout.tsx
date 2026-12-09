@@ -1,13 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/bricolage-grotesque/wdth.css";
+import { MotionProvider } from "@/components/motion-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "OpenDes: your business website from one message",
+  title: "OpenDes: build your business website by chatting",
   description:
-    "Tell OpenDes what you sell and where you are. Get a fast, good-looking website in Hindi or English. Pay once, from Rs 499.",
+    "Describe your shop, clinic or class in one message. OpenDes builds a fast website in Hindi or English. Pay once, from Rs 499.",
   openGraph: {
-    title: "OpenDes: your business website from one message",
+    title: "OpenDes: build your business website by chatting",
     description:
       "A fast, good-looking website for your shop, clinic, classes or startup. Built from one message, priced for Indian businesses.",
     type: "website",
@@ -16,13 +17,16 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f2f3ee",
+  themeColor: "#0a0b10",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className="h-full">
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        <MotionProvider>{children}</MotionProvider>
+      </body>
     </html>
   );
 }

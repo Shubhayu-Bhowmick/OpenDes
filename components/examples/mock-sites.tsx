@@ -282,36 +282,3 @@ export function ClassesSite() {
   );
 }
 
-/** Placeholder screen shown while the message is typed and the site is built. */
-export function SkeletonSite({ building }: { building: boolean }) {
-  const b = building ? "demo-shimmer" : "bg-[#ECEEF4]";
-  return (
-    <div className="demo-fade relative h-full w-full bg-white">
-      <StatusBar color="#10121C" />
-      <div className="flex items-center justify-between px-5 pb-4 pt-2">
-        <div className={`h-6 w-36 rounded-md ${b}`} />
-        <div className={`h-3.5 w-14 rounded ${b}`} />
-      </div>
-      <div className="px-5 pt-6">
-        <div className={`h-10 w-[88%] rounded-lg ${b}`} />
-        <div className={`mt-3 h-10 w-[62%] rounded-lg ${b}`} />
-        <div className={`mt-6 h-3.5 w-full rounded ${b}`} />
-        <div className={`mt-2.5 h-3.5 w-[92%] rounded ${b}`} />
-        <div className={`mt-2.5 h-3.5 w-[70%] rounded ${b}`} />
-        <div className={`mt-6 h-12 w-48 rounded-xl ${b}`} />
-      </div>
-      <div className="mt-8 grid grid-cols-2 gap-2.5 px-5">
-        {[0, 1, 2, 3].map((n) => (
-          <div key={n} className={`h-[96px] rounded-xl ${b}`} />
-        ))}
-      </div>
-      <div className="absolute inset-x-0 bottom-0 px-5 pb-2 pt-3">
-        <div className="flex gap-2.5">
-          <div className={`h-12 flex-1 rounded-xl ${b}`} />
-          <div className={`h-12 flex-[1.6] rounded-xl ${b}`} />
-        </div>
-        <div className="mx-auto mt-3 h-[5px] w-[120px] rounded-full bg-black/80" />
-      </div>
-    </div>
-  );
-}
