@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
   cacheComponents: true,
+  // The generator reads design knowledge from skills/*.md at runtime.
+  outputFileTracingIncludes: {
+    "/api/sites/**": ["./skills/**/*.md"],
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

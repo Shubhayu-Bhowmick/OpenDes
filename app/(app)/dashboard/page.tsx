@@ -1,10 +1,30 @@
-import type { CSSProperties } from "react";
+import { Suspense, type CSSProperties } from "react";
+import { readOwnerId } from "@/lib/owner";
+import { sites } from "@/lib/store/sites";
 import { Subah } from "@/components/ambient/subah";
 import { Composer } from "@/components/composer/composer";
 import { PromptChips } from "@/components/examples/prompt-chips";
 import { HomePanel } from "@/components/app/home-panel";
 
 const d = (n: number) => ({ "--d": n }) as CSSProperties;
+
+async function MySites() {
+  const owner = await readOwnerId();
+  let list: { id: string; name: string; theme: string | null; live: boolean }[] = [];
+  if (owner) {
+    try {
+      list = (await sites().listSites(owner)).map((s) => ({
+        id: s.id,
+        name: s.name,
+        theme: s.theme,
+        live: s.publishedAt !== null,
+      }));
+    } catch (error) {
+      console.error("dashboard: could not list sites", error instanceof Error ? error.message : error);
+    }
+  }
+  return <HomePanel sites={list} />;
+}
 
 export default function Dashboard() {
   return (
@@ -23,7 +43,9 @@ export default function Dashboard() {
           </div>
         </div>
       </section>
-      <HomePanel />
+      <Suspense fallback={<HomePanel sites={null} />}>
+        <MySites />
+      </Suspense>
     </>
   );
 }

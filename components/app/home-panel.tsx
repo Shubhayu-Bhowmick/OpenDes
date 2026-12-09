@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, m } from "motion/react";
-import { LayoutGrid } from "lucide-react";
+import { LayoutGrid, Loader2 } from "lucide-react";
+import { getTheme } from "@/lib/spec/themes";
 import { ExampleCard } from "@/components/examples/example-card";
 import { EXAMPLES } from "@/components/examples/data";
 
@@ -13,7 +15,58 @@ const TABS = [
 
 type Tab = (typeof TABS)[number]["id"];
 
-export function HomePanel() {
+export type SiteCardData = { id: string; name: string; theme: string | null; live: boolean };
+
+function SiteCard({ site, index }: { site: SiteCardData; index: number }) {
+  const theme = getTheme(site.theme);
+  return (
+    <m.div
+      initial={{ opacity: 0, y: 16, filter: "blur(6px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: index * 0.05 }}
+    >
+      <Link
+        href={`/build/${site.id}`}
+        className="group block rounded-[22px] border border-line bg-surface-2 p-2 transition-colors duration-300 hover:border-line-strong"
+      >
+        <div
+          className="relative flex h-40 flex-col justify-end overflow-hidden rounded-[16px] p-5"
+          style={{ background: theme.colors.bg, color: theme.colors.ink }}
+        >
+          <span
+            aria-hidden="true"
+            className="absolute -right-8 -top-10 size-40 rounded-full opacity-60 blur-2xl transition-transform duration-700 group-hover:scale-110"
+            style={{ background: theme.colors.accent }}
+          />
+          <span
+            className="relative truncate text-[1.6rem] leading-tight"
+            style={{
+              fontFamily: theme.display.family,
+              fontWeight: theme.display.weight,
+              fontStretch: theme.display.stretch,
+              letterSpacing: theme.display.tracking,
+            }}
+          >
+            {site.name || "Untitled site"}
+          </span>
+          <span className="relative mt-3 h-2 w-16 rounded-full" style={{ background: theme.colors.primary }} />
+        </div>
+        <div className="flex items-center justify-between px-2.5 pb-1.5 pt-3">
+          <span className="truncate text-[15px] font-medium">{site.name || "Untitled site"}</span>
+          <span
+            className={`shrink-0 rounded-full px-2 py-0.5 text-[12px] font-medium ${
+              site.live ? "bg-mehndi/15 text-mehndi" : "bg-white/[0.06] text-fg-subtle"
+            }`}
+          >
+            {site.live ? "Live" : "Draft"}
+          </span>
+        </div>
+      </Link>
+    </m.div>
+  );
+}
+
+export function HomePanel({ sites }: { sites: SiteCardData[] | null }) {
   const [tab, setTab] = useState<Tab>("sites");
 
   return (
@@ -64,7 +117,17 @@ export function HomePanel() {
               exit={{ opacity: 0, y: -6, filter: "blur(6px)" }}
               transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
             >
-              {tab === "sites" ? (
+              {tab === "sites" && sites === null ? (
+                <div className="grid place-items-center py-24 text-fg-subtle">
+                  <Loader2 className="size-5 animate-spin" aria-label="Loading your sites" />
+                </div>
+              ) : tab === "sites" && sites !== null && sites.length > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {sites.map((site, index) => (
+                    <SiteCard key={site.id} site={site} index={index} />
+                  ))}
+                </div>
+              ) : tab === "sites" ? (
                 <div className="flex flex-col items-center px-6 py-20 text-center">
                   <span className="grid size-12 place-items-center rounded-[16px] bg-surface-2 text-fg-muted ring-1 ring-line-strong">
                     <LayoutGrid className="size-5" strokeWidth={1.8} aria-hidden="true" />

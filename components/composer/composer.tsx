@@ -6,11 +6,14 @@ import {
   useId,
   useRef,
   useState,
+  useTransition,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, m } from "motion/react";
-import { ArrowUp, Check, PencilLine } from "lucide-react";
+import { ArrowUp, Check, Loader2, PencilLine } from "lucide-react";
+import { createSite } from "@/app/actions/sites";
 import { joinWaitlist, type WaitlistState } from "@/app/actions/waitlist";
 import { PROMPT_EVENT, type PromptDetail } from "./prompt-bus";
 
@@ -47,7 +50,9 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
   const [lang, setLang] = useState<Lang>("en");
   const [step, setStep] = useState<Step>("write");
   const [hint, setHint] = useState(0);
-  const [appNote, setAppNote] = useState(false);
+  const [appError, setAppError] = useState<string | null>(null);
+  const [creating, startCreate] = useTransition();
+  const router = useRouter();
   const [state, formAction, pending] = useActionState(joinWaitlist, initialState);
 
   const shell = useRef<HTMLDivElement>(null);
@@ -79,7 +84,7 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
       if (typeof detail.text === "string") setText(detail.text);
       if (detail.action === "email" && variant === "landing") setStep("email");
       else setStep("write");
-      setAppNote(false);
+      setAppError(null);
 
       if (detail.scroll) {
         const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -101,8 +106,17 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (!ready) return;
-    if (variant === "landing") setStep("email");
-    else setAppNote(true);
+    if (variant === "landing") {
+      setStep("email");
+      return;
+    }
+    if (creating) return;
+    setAppError(null);
+    startCreate(async () => {
+      const result = await createSite(text, lang);
+      if (result.ok) router.push(`/build/${result.id}`);
+      else setAppError(result.error);
+    });
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -135,7 +149,7 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
                   value={text}
                   onChange={(event) => {
                     setText(event.target.value);
-                    setAppNote(false);
+                    setAppError(null);
                   }}
                   onKeyDown={onKeyDown}
                   rows={2}
@@ -202,7 +216,11 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
                         : "cursor-default bg-surface-3 text-fg-subtle"
                     }`}
                   >
-                    <ArrowUp className="size-[18px]" strokeWidth={2.4} aria-hidden="true" />
+                    {creating ? (
+                      <Loader2 className="size-[18px] animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ArrowUp className="size-[18px]" strokeWidth={2.4} aria-hidden="true" />
+                    )}
                   </m.button>
                 </div>
               </div>
@@ -301,14 +319,14 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
       </m.div>
 
       <AnimatePresence initial={false}>
-        {appNote ? (
+        {appError ? (
           <m.p
-            key="note"
-            role="status"
+            key="error"
+            role="alert"
             {...swap}
-            className="mt-3 text-center text-[14px] text-fg-muted"
+            className="mt-3 text-center text-[14px] text-destructive"
           >
-            The site builder isn&apos;t connected yet. Your message stays here.
+            {appError}
           </m.p>
         ) : null}
       </AnimatePresence>

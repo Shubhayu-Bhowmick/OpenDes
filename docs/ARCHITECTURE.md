@@ -61,3 +61,21 @@ The model does not write a website. It writes a **site spec**: validated JSON de
 - Sites are rendered from specs through our own components. Never render model-written HTML or JavaScript.
 - Serve published sites and user assets from a different domain than the signed-in app, so cookies are not shared.
 - Sanitize or reject SVG uploads.
+
+## The builder (v1)
+
+Flow: the dashboard composer calls `createSite` (server action), which stores the first message and opens `/build/[id]`. The builder page calls `POST /api/sites/[id]/generate` with `{ resume: true }`, and the model streams `{ reply, site }` JSON. `useObject` parses it as it arrives and the preview renders the partial site live. Every later chat message is an edit: the model receives the current spec plus recent chat and returns the full updated spec. Publishing (`publishSite`) copies the draft spec to `published_spec`, gives the site a slug and expires the `site:<slug>` cache tag. `/s/[slug]` renders the published spec, cached with `"use cache"`.
+
+| Piece | File |
+|---|---|
+| Spec schema (what the AI writes) | `lib/spec/schema.ts` |
+| Clamping and safety (lengths, phone numbers, links, CTA fallbacks) | `lib/spec/normalize.ts` |
+| Curated themes (AI picks an id, never colours) | `lib/spec/themes.ts` |
+| Renderer, shared by preview and live pages (container queries) | `components/sections/` |
+| Model roles and registry | `lib/llm/models.ts` |
+| System prompt from `skills/*.md` (cached by Anthropic) | `lib/llm/prompt.ts` |
+| Demo mode when no key is set | `lib/llm/demo.ts` |
+| Sites and messages (Neon, or memory in dev) | `lib/store/sites.ts` |
+| Anonymous owner cookie (until sign-in) | `lib/owner.ts` |
+
+Known gaps: no sign-in (cookie ownership only), no rate limiting on generation, no photo uploads, edits regenerate the full spec (simple but costs more than diffs), and opening the builder twice while the first build runs can start two builds.

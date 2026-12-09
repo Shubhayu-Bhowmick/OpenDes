@@ -1,18 +1,11 @@
 # Skills
 
-Design knowledge the model reads before it writes a site spec. Plain markdown, no provider-specific wording.
+Design and writing knowledge the generator reads on every request. Plain markdown, so anyone can improve it without touching code.
 
-```
-skills/
-  styles/   one file per visual direction (tokens, type, spacing, section patterns, do and don't)
-  copy/     how to write headlines, offers and calls to action for Indian small businesses
-  rules/    quality rules that apply to every site (mobile first, contrast, image size, no fake proof)
-```
+- `rules/`: hard rules. `truth.md` (never invent facts), `structure.md` (which sections, in what order), `editing.md` (how to apply chat changes).
+- `copy/`: how to write. `writing.md` covers tone, banned phrases and Hindi/English.
+- `styles/`: extra notes on themes. The theme list itself is generated from `lib/spec/themes.ts`, so colours and fonts live in one place.
 
-How they are used:
+`lib/llm/prompt.ts` loads every `.md` file here (except this README) in a fixed order and puts them in the system prompt. The prompt is identical across requests, so Anthropic prompt caching makes it cheap after the first call.
 
-1. A cheap router call looks at the business description and picks one style and one or two copy or rule files.
-2. Only the chosen files go into the prompt, after the stable system prompt, so the prefix can be cached.
-3. Every file stays short. If a rule matters, it is also checked in code after generation.
-
-Add skills by testing them: generate the same 30 prompts with and without the change and compare the rendered sites.
+To add knowledge, add a markdown file. Keep files short and specific: the model follows concrete rules better than long essays.

@@ -308,7 +308,24 @@
   animation-delay: calc(var(--i, 0) * 110ms);
 }
 
+/* Soft light sweep over the preview while an edit is applied. */
+.builder-sweep {
+  animation: builder-sweep 1.6s var(--ease-in-out-soft) infinite;
+}
+
+@keyframes builder-sweep {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .builder-sweep {
+    animation: none;
+  }
   html {
     scroll-behavior: auto;
   }
