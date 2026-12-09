@@ -19,7 +19,11 @@ export function Hero() {
           For shops, clinics, classes, freelancers and first-time founders.
         </p>
       </div>
-      <div className="bg-neel px-6 py-12 lg:col-span-5 lg:py-16">
+      <div className="relative flex items-center justify-center overflow-hidden bg-neel px-6 py-12 lg:col-span-5 lg:items-start lg:py-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 [background-image:radial-gradient(rgba(255,255,255,0.16)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_at_center,black_25%,transparent_72%)]"
+        />
         <HeroDemo />
       </div>
     </section>
