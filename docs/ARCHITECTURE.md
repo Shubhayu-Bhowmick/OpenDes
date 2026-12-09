@@ -1,0 +1,63 @@
+# OpenDes architecture
+
+OpenDes turns a short description of a business into a fast, good-looking website, aimed at price-sensitive Indian startups and small businesses. This file records the decisions made so far. Change it when a decision changes.
+
+## The core idea
+
+The model does not write a website. It writes a **site spec**: validated JSON describing sections, copy and style tokens. OpenDes renders that spec with its own section components. This gives us:
+
+- instant previews in the browser (no per-user sandbox, no build step)
+- almost no broken output, because the spec is validated with Zod and bad output is retried
+- hosting that costs close to nothing, because published sites are rendered from stored specs and cached
+- consistent design quality, because the section components and style tokens are ours
+
+## Folder map
+
+| Path | Purpose |
+|---|---|
+| `app/page.tsx` | Landing page |
+| `app/(app)/dashboard` | Signed-in builder: chat, preview, publish (later) |
+| `app/s/[slug]` | Public published sites, rendered from the stored spec (later) |
+| `app/api/chat` | Streams model output for the builder chat (later) |
+| `app/api/upload` | Asset uploads (later) |
+| `app/api/webhooks/cashfree` | Payment webhooks. Orders are marked paid here only (later) |
+| `app/actions` | Server actions (waitlist today) |
+| `components/landing` | Landing page components |
+| `components/sections` | Section components that render a site spec (hero, features, pricing, faq, footer and so on) |
+| `components/ui` | shadcn/ui primitives |
+| `lib/llm` | Provider registry, role-to-model config, one `runRole()` wrapper with fallbacks, usage and cost logging |
+| `lib/spec` | Zod schema for the site spec and helpers to apply edits as diffs |
+| `lib/storage` | `uploadAsset()` and `getAssetUrl()`. The only place that knows which S3-compatible store is in use |
+| `lib/db` | Database access (Neon Postgres). Drizzle comes next |
+| `lib/payments` | Cashfree behind `createCheckout()` and `handleWebhook()` |
+| `skills` | Design knowledge given to the model as markdown: style directions, copy rules, quality rules |
+
+## Decisions
+
+**Models.** Product code never names a model or provider. It asks for a role (`router`, `generate`, `editLarge`, `editSmall`, `caption`, `vision`, `image`). `lib/llm/config.ts` maps roles to `provider:model` strings. Anthropic and OpenAI are registered first. OpenRouter is added later to test cheaper models. Prompt caches are per model, so each model gets its own cached prefix.
+
+**Edits.** The model returns diffs to the spec, not whole specs. Output tokens are the main cost.
+
+**Storage.** Assets live in S3-compatible object storage. Neon Object Storage is used for development and uploads. Its free plan shares a small egress allowance with the database, so published-site assets move to Cloudflare R2 (free egress, Cloudflare CDN in front) before public launch. Only `lib/storage` changes.
+
+**Database.** Neon Postgres, Singapore region. Keep the Vercel function region on Singapore too.
+
+**Payments.** Cashfree. One-time payments first. Subscriptions (UPI AutoPay, cards, eNACH) later. A payment counts only when the signed webhook arrives, never from the browser redirect. Keep single payments at or below Rs 2,000 where possible, to avoid the UPI merchant fee on larger payments.
+
+**Hosting.** Vercel Hobby while building. Move to Pro before taking the first payment or launching publicly, because Hobby is for non-commercial use.
+
+**Not used on purpose.** LangChain and LangGraph (the flow is short and linear), per-user sandboxes (previews render in the browser), fake testimonials or customer logos in generated sites.
+
+## Cost guardrails
+
+- Prompt caching for the static prefix (system prompt, skills, schema, component catalog).
+- Haiku-class model for small edits, escalate to the larger model if the output fails validation.
+- Credits per user per day. Image generation is gated behind credits.
+- Log model, tokens and cost for every call.
+
+## Security notes
+
+- API keys and the database URL live in `.env.local` and in Vercel settings only. Nothing secret uses a `NEXT_PUBLIC_` prefix.
+- Sites are rendered from specs through our own components. Never render model-written HTML or JavaScript.
+- Serve published sites and user assets from a different domain than the signed-in app, so cookies are not shared.
+- Sanitize or reject SVG uploads.
