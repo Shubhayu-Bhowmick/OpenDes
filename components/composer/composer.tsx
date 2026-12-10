@@ -48,6 +48,7 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
   const id = useId();
   const [text, setText] = useState("");
   const [lang, setLang] = useState<Lang>("en");
+  const [source, setSource] = useState<"hero" | "nav" | "cta">("hero");
   const [step, setStep] = useState<Step>("write");
   const [hint, setHint] = useState(0);
   const [appError, setAppError] = useState<string | null>(null);
@@ -82,7 +83,10 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
     function onPrompt(event: Event) {
       const detail = (event as CustomEvent<PromptDetail>).detail ?? {};
       if (typeof detail.text === "string") setText(detail.text);
-      if (detail.action === "email" && variant === "landing") setStep("email");
+      if (detail.action === "email" && variant === "landing") {
+        setSource(detail.scroll ? "nav" : "cta");
+        setStep("email");
+      }
       else setStep("write");
       setAppError(null);
 
@@ -254,6 +258,7 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
             <m.form key="email" {...swap} action={formAction} className="p-4 sm:p-5">
               <input type="hidden" name="prompt" value={text} />
               <input type="hidden" name="language" value={lang} />
+              <input type="hidden" name="source" value={source} />
               <input
                 name="company"
                 type="text"
@@ -281,7 +286,8 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
 
               <p className="mt-4 px-1 text-[1.0625rem] leading-snug text-fg">
                 OpenDes isn&apos;t open yet. Leave your email and we&apos;ll build
-                {text.trim() !== "" ? " this site" : " your site"} first, then send you the link.
+                {text.trim() !== "" ? " this site" : " your site"} first, free, then send you the link.
+                No subscription.
               </p>
 
               <div className="mt-4 flex items-center gap-2 rounded-full bg-bg/60 p-1.5 ring-1 ring-line-strong transition-shadow focus-within:ring-white/30">

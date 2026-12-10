@@ -103,9 +103,10 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
             aria-hidden="true"
             className="absolute -bottom-10 -right-6 size-32 rounded-full bg-kesar/30 blur-2xl"
           />
-          <p className="relative text-[15px] font-semibold">Publishing is free</p>
+          <p className="relative text-[15px] font-semibold">No monthly bill</p>
           <p className="relative mt-1 text-[13.5px] leading-snug text-fg-muted">
-            Start with {WELCOME_CREDITS} free credits. Pay only for more changes, or to use your own domain.
+            Building and publishing are free, with {WELCOME_CREDITS} credits to start. Buy more only when you need
+            them; they never expire.
           </p>
         </div>
         <button

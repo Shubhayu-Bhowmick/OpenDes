@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { addToWaitlist } from "@/lib/db/waitlist";
+import { visitorCountry } from "@/lib/geo";
 
 export type WaitlistState = {
   status: "idle" | "ok" | "error";
@@ -12,6 +13,7 @@ const schema = z.object({
   email: z.email().max(254),
   prompt: z.string().trim().max(2000).optional(),
   language: z.enum(["en", "hi", "both"]).optional(),
+  source: z.enum(["hero", "cta", "nav"]).optional(),
 });
 
 export async function joinWaitlist(
@@ -25,10 +27,12 @@ export async function joinWaitlist(
 
   const prompt = String(formData.get("prompt") ?? "").trim();
   const language = String(formData.get("language") ?? "");
+  const source = String(formData.get("source") ?? "");
   const parsed = schema.safeParse({
     email: String(formData.get("email") ?? "").trim().toLowerCase(),
     prompt: prompt === "" ? undefined : prompt,
     language: language === "" ? undefined : language,
+    source: source === "" ? undefined : source,
   });
   if (!parsed.success) {
     return {
@@ -38,7 +42,7 @@ export async function joinWaitlist(
   }
 
   try {
-    const result = await addToWaitlist(parsed.data);
+    const result = await addToWaitlist({ ...parsed.data, country: await visitorCountry() });
     if (result === "unavailable") {
       return {
         status: "error",
@@ -56,6 +60,6 @@ export async function joinWaitlist(
 
   return {
     status: "ok",
-    message: "You're on the list. We'll build your site first and email you when it's ready.",
+    message: "You're on the list. We'll build your site first, free, and email you the link.",
   };
 }

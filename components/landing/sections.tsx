@@ -11,7 +11,8 @@ import { Wordmark } from "@/components/brand/logo";
 import { ExampleCard } from "@/components/examples/example-card";
 import { EXAMPLES } from "@/components/examples/data";
 import { Suspense } from "react";
-import { CREDIT_COST, PRICE_BOOK, WELCOME_CREDITS, formatPrice, packName, type Currency } from "@/lib/billing/plans";
+import { CHECKED_ON, COMPETITORS } from "@/lib/billing/compare";
+import { CREDIT_COST, INR_PER, PRICE_BOOK, WELCOME_CREDITS, formatPrice, fromUsd, packName, type Currency } from "@/lib/billing/plans";
 import { visitorCurrency } from "@/lib/geo";
 import { Faq } from "./faq";
 import { StartButton } from "./start-button";
@@ -139,6 +140,155 @@ export function Features() {
   );
 }
 
+/* ---------- The price question: why so expensive? ---------- */
+
+const ROWS: { label: string; key: "plan" | "first" | "domain" | "credits" | "design" }[] = [
+  { label: "Monthly plan", key: "plan" },
+  { label: "Your first site", key: "first" },
+  { label: "Your own domain", key: "domain" },
+  { label: "Credits", key: "credits" },
+  { label: "Made for", key: "design" },
+];
+
+function money(usd: number, currency: Currency) {
+  return currency === "USD" ? `$${usd}` : fromUsd(usd, currency);
+}
+
+async function PriceStory() {
+  const currency = await visitorCurrency();
+  const [small] = PRICE_BOOK[currency];
+  const lovable = COMPETITORS[0];
+  const columns = [
+    ...COMPETITORS.map((c) => ({
+      name: c.name,
+      ours: false,
+      values: {
+        plan: `${money(c.monthlyUsd, currency)} a month${currency === "USD" ? "" : ` (US$${c.monthlyUsd})`}. ${c.monthlyNote}.`,
+        first: c.firstSite,
+        domain: c.ownDomain,
+        credits: c.credits,
+        design: c.madeFor,
+      },
+      year: money(c.yearUsd, currency),
+      yearNote: c.yearNote,
+    })),
+    {
+      name: "OpenDes",
+      ours: true,
+      values: {
+        plan: "None. Pay only when you want more changes.",
+        first: `Free: ${WELCOME_CREDITS} credits, a full site and about 20 changes`,
+        domain: "Free on an OpenDes address. Your own domain free too, coming soon",
+        credits: `Never expire. ${formatPrice(small.price, currency)} for 100 more`,
+        design: "Small-business websites, designed for your business by an AI art director",
+      },
+      year: formatPrice(0, currency),
+      yearNote: "On an OpenDes address, with your first site and changes included",
+    },
+  ];
+
+  return (
+    <div className="grid gap-14 lg:grid-cols-12">
+      <div className="lg:col-span-4">
+        <h2 id="price-title" className="font-display text-[clamp(2.2rem,4.6vw,3.6rem)] leading-[1.02]">
+          Why does a website cost {money(lovable.yearUsd, currency)} a year?
+        </h2>
+        <p className="mt-6 text-[1.1rem] leading-relaxed text-fg-muted">
+          AI can design a site in minutes. Then the subscription starts: a monthly plan to use your own address,
+          credits that run out, a badge on the free tier. For a sweet shop or a clinic, that&apos;s a lot to pay every
+          year for one page.
+        </p>
+        <p className="mt-5 text-[1.1rem] leading-relaxed text-fg">
+          OpenDes charges for none of it. Your first site and publishing are free, and when you want more changes,{" "}
+          {formatPrice(small.price, currency)} buys 100 credits that never expire.
+        </p>
+      </div>
+
+      <div className="lg:col-span-8">
+        <div className="grid gap-3 md:grid-cols-3 md:grid-rows-[repeat(7,auto)] md:gap-y-0">
+          {columns.map((col) => (
+            <article
+              key={col.name}
+              aria-labelledby={`price-${col.name}`}
+              className={`relative flex flex-col overflow-hidden rounded-[26px] p-6 md:row-span-7 md:grid md:grid-rows-subgrid md:gap-y-4 ${
+                col.ours
+                  ? "border border-white/15 bg-surface-2 shadow-[0_30px_80px_-30px_rgba(255,122,47,0.35)]"
+                  : "border border-line bg-surface-1"
+              }`}
+            >
+              {col.ours ? (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-[radial-gradient(circle,rgba(255,122,47,0.35),rgba(245,183,0,0.12)_45%,transparent_70%)] blur-xl"
+                />
+              ) : null}
+              <h3 id={`price-${col.name}`} className={`relative text-[1.25rem] font-semibold tracking-[-0.02em] ${col.ours ? "text-fg" : "text-fg-muted"}`}>
+                {col.name}
+              </h3>
+              <dl className="relative mt-5 flex-1 space-y-4 md:contents">
+                {ROWS.map((row) => (
+                  <div key={row.key}>
+                    <dt className="text-[12.5px] font-medium text-fg-subtle">{row.label}</dt>
+                    <dd className={`mt-0.5 text-[14.5px] leading-snug ${col.ours ? "text-fg" : "text-fg-muted"}`}>
+                      {col.values[row.key]}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="relative mt-6 self-start border-t border-line pt-5 md:mt-2">
+                <p className="text-[12.5px] font-medium text-fg-subtle">Year one</p>
+                <p
+                  className={`mt-1 text-[2.4rem] font-semibold leading-none tracking-[-0.04em] tabular-nums ${
+                    col.ours ? "text-fg" : "text-fg-muted"
+                  }`}
+                >
+                  {col.year}
+                </p>
+                <p className="mt-2 text-[13px] leading-snug text-fg-subtle">{col.yearNote}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+        <p className="mt-4 px-2 text-[13px] leading-relaxed text-fg-subtle">
+          Lovable and v0 prices from {COMPETITORS.map((c) => c.source).join(" and ")} on {CHECKED_ON}, monthly billing, in
+          US dollars
+          {currency === "USD" ? "" : `, shown in your currency at about ${formatPrice(INR_PER.USD * 100, "INR")} to the dollar`}
+          . Both also build full web apps, which OpenDes doesn&apos;t: it makes websites for businesses.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function PriceStoryFallback() {
+  return (
+    <div className="grid gap-14 lg:grid-cols-12" aria-busy="true">
+      <div className="space-y-4 lg:col-span-4">
+        <div className="h-12 w-4/5 rounded bg-white/[0.06]" />
+        <div className="h-12 w-3/5 rounded bg-white/[0.06]" />
+        <div className="h-24 w-full rounded bg-white/[0.04]" />
+      </div>
+      <div className="grid gap-3 md:grid-cols-3 lg:col-span-8">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-[30rem] rounded-[26px] border border-line bg-surface-1" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PriceQuestion() {
+  return (
+    <section id="price" aria-labelledby="price-title" className="border-t border-line py-28 sm:py-36">
+      <div className={wrap}>
+        <Suspense fallback={<PriceStoryFallback />}>
+          <PriceStory />
+        </Suspense>
+      </div>
+    </section>
+  );
+}
+
 /* ---------- Rates ---------- */
 
 function ratesFor(currency: Currency): [string, string, string][] {
@@ -171,7 +321,18 @@ function RateRows({ rows }: { rows: [string, string, string][] }) {
   );
 }
 
-/** Prices in the visitor's currency: rupees in India, US dollars elsewhere. */
+const CURRENCY_NAME: Record<Currency, string> = {
+  INR: "Indian rupees",
+  USD: "US dollars",
+  EUR: "euros",
+  GBP: "British pounds",
+  CAD: "Canadian dollars",
+  AUD: "Australian dollars",
+  SGD: "Singapore dollars",
+  AED: "UAE dirhams",
+};
+
+/** Prices in the visitor's currency (see currencyForCountry). */
 async function LocalRates() {
   const currency = await visitorCurrency();
   return (
@@ -180,7 +341,10 @@ async function LocalRates() {
         <RateRows rows={ratesFor(currency)} />
       </div>
       <p className="mt-4 px-2 text-[14px] text-fg-subtle">
-        {currency === "INR" ? "Prices in Indian rupees. " : "Prices in US dollars. "}
+        Prices in {CURRENCY_NAME[currency]}.{" "}
+        {currency === "INR"
+          ? ""
+          : `Payments go through PayU India, so your card is charged about ${formatPrice(PRICE_BOOK[currency][0].chargePaise, "INR")} for 100 credits and shows it in your currency. `}
         Launch prices, they may change before OpenDes opens.
       </p>
     </>
@@ -212,8 +376,8 @@ export function Rates() {
         <div className="lg:col-span-5">
           <Heading
             id="rates-title"
-            title="Simple rates."
-            lead="Building, publishing and hosting are free, on our address or your own domain. You only pay for more changes by chat."
+            title="What you pay. All of it."
+            lead="No subscription, no hosting bill, no badge to remove. Building and publishing are free; you only pay for more changes by chat."
           />
         </div>
         <div className="lg:col-span-7">
@@ -233,7 +397,8 @@ const QUESTIONS = [
   ["What do I need to start?", "Your business name, what you sell, your city, and a phone number for calls and WhatsApp. Photos and a logo help, and you can add them later."],
   ["Do I need to know anything about websites?", "No. If you can describe your business in a message, you can use OpenDes."],
   ["Which languages does it support?", "Hindi and English to begin with, on the same page if you like. More Indian languages come after that."],
-  ["Why is it so much cheaper than hiring a designer?", "OpenDes builds from a tested set of layouts and styles instead of designing every site from scratch. That keeps the price low and the result consistent."],
+  ["Why is it so cheap?", "The only thing that really costs us money is the AI work, so that's the only thing we charge for. A website is one small page, and hosting it costs us almost nothing, so publishing and hosting are free."],
+  ["How is OpenDes different from Lovable or v0?", "They're great tools for building apps, and they charge a monthly plan. OpenDes only makes websites for businesses, has no monthly plan, and plans a design direction for each business before it writes any code, so two dentists in the same city don't get the same site."],
 ] as const;
 
 export function Questions() {

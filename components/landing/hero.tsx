@@ -15,11 +15,11 @@ export function Hero() {
       <Subah />
       <div className="relative z-10 flex w-full max-w-[760px] flex-col items-center text-center">
         <a
-          href="#rates"
+          href="#price"
           style={d(0)}
           className="rise group inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] py-1.5 pl-4 pr-3 text-[14px] text-fg-muted backdrop-blur-md transition-colors duration-300 hover:border-white/20 hover:text-fg"
         >
-          Build and publish free. Pay only for more changes.
+          Beautiful websites, without the monthly bill.
           <ChevronRight
             aria-hidden="true"
             className="size-4 transition-transform duration-300 group-hover:translate-x-0.5"

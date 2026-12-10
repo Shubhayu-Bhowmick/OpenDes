@@ -5,6 +5,7 @@ import {
   Features,
   FinalCta,
   HowItWorks,
+  PriceQuestion,
   Questions,
   Rates,
   SiteFooter,
@@ -25,6 +26,7 @@ export default function Home() {
         <ExamplesPanel />
         <HowItWorks />
         <Features />
+        <PriceQuestion />
         <Rates />
         <Questions />
         <FinalCta />
