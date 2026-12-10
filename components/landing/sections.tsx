@@ -10,6 +10,8 @@ import { Subah } from "@/components/ambient/subah";
 import { Wordmark } from "@/components/brand/logo";
 import { ExampleCard } from "@/components/examples/example-card";
 import { EXAMPLES } from "@/components/examples/data";
+import { LiveCard } from "@/components/examples/live-card";
+import { SHOWCASE } from "@/components/examples/showcase";
 import { Suspense } from "react";
 import { CHECKED_ON, COMPETITORS } from "@/lib/billing/compare";
 import { CREDIT_COST, INR_PER, PRICE_BOOK, WELCOME_CREDITS, formatPrice, fromUsd, packName, type Currency } from "@/lib/billing/plans";
@@ -45,12 +47,16 @@ export function ExamplesPanel() {
             Example sites
           </h2>
           <p className="text-[14px] text-fg-subtle">
-            Imaginary businesses. Yours uses your name, photos and words.
+            Imaginary businesses. Open the live ones to see a full site.
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {EXAMPLES.map((example, index) => (
-            <ExampleCard key={example.id} index={index} />
+          {SHOWCASE.map((site, index) => (
+            <LiveCard key={site.id} site={site} index={index} />
+          ))}
+          {/* Placeholder mock-ups fill the rest until each finished site replaces one. */}
+          {EXAMPLES.slice(SHOWCASE.length).map((example, i) => (
+            <ExampleCard key={example.id} index={SHOWCASE.length + i} />
           ))}
         </div>
       </div>
