@@ -47,7 +47,7 @@ export function ExamplesPanel() {
             Example sites
           </h2>
           <p className="text-[14px] text-fg-subtle">
-            Imaginary businesses. Open the live ones to see a full site.
+            Imaginary businesses, real websites. Open any of them.
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
