@@ -4,13 +4,13 @@ import { MotionProvider } from "@/components/motion-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "OpenDes: build your business website by chatting",
+  title: "OpenDes: a beautiful website doesn’t have to be expensive",
   description:
-    "Describe your shop, clinic or class in one message. OpenDes builds a fast website in Hindi or English. Build and publish free.",
+    "Describe your business in one message. OpenDes designs a website made for it and publishes it free, with no monthly bill.",
   openGraph: {
-    title: "OpenDes: build your business website by chatting",
+    title: "OpenDes: a beautiful website doesn’t have to be expensive",
     description:
-      "A fast, good-looking website for your shop, clinic, classes or startup. Built from one message, priced for Indian businesses.",
+      "A website designed for your shop, clinic, classes or startup, from one message. Building and publishing are free, with no monthly bill.",
     type: "website",
     locale: "en_IN",
   },

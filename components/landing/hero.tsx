@@ -19,7 +19,7 @@ export function Hero() {
           style={d(0)}
           className="rise group inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] py-1.5 pl-4 pr-3 text-[14px] text-fg-muted backdrop-blur-md transition-colors duration-300 hover:border-white/20 hover:text-fg"
         >
-          Beautiful websites, without the monthly bill.
+          Your first site is free. No monthly bill.
           <ChevronRight
             aria-hidden="true"
             className="size-4 transition-transform duration-300 group-hover:translate-x-0.5"
@@ -27,13 +27,13 @@ export function Hero() {
         </a>
         <h1
           style={d(1)}
-          className="rise font-display mt-7 max-w-[16ch] text-[clamp(2.6rem,6.4vw,4.6rem)]"
+          className="rise font-display mt-7 max-w-[17ch] text-balance text-[clamp(2.6rem,6.4vw,4.6rem)]"
         >
-          Build your business website by chatting.
+          A beautiful website doesn’t have to be expensive.
         </h1>
-        <p style={d(2)} className="rise mt-5 max-w-[44ch] text-[1.15rem] leading-relaxed text-fg-muted">
-          Describe your shop, clinic or class in one message. OpenDes builds a fast
-          site in Hindi or English.
+        <p style={d(2)} className="rise mt-5 max-w-[50ch] text-pretty text-[1.15rem] leading-relaxed text-fg-muted">
+          Describe your shop, clinic or class in one message. OpenDes designs a site
+          made for it, in Hindi or English, and publishes it free.
         </p>
         <div style={d(3)} className="rise mt-10 w-full">
           <Composer variant="landing" />
