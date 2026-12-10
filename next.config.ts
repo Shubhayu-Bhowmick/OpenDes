@@ -6,9 +6,12 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
   cacheComponents: true,
-  // The generator reads design knowledge from skills/*.md at runtime.
+  // Files read at runtime that the build can't see being used:
+  // design knowledge (skills/*.md) and Tailwind's stylesheets, which
+  // compile() loads through `@import "tailwindcss"`. Without these, Vercel
+  // ships tailwindcss/package.json but not index.css, theme.css and the rest.
   outputFileTracingIncludes: {
-    "/api/sites/**": ["./skills/**/*.md"],
+    "/api/sites/**": ["./skills/**/*.md", "./node_modules/tailwindcss/*.css"],
   },
   // Tailwind's compiler ships native addons; load them from node_modules at runtime.
   serverExternalPackages: ["@tailwindcss/node", "@tailwindcss/oxide", "lightningcss"],
