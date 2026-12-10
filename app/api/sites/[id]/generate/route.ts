@@ -1,29 +1,45 @@
-import { createTextStreamResponse, Output, streamText, toTextStream } from "ai";
+import { generateText, streamText } from "ai";
 import { nanoid } from "nanoid";
+import { after } from "next/server";
 import { refundCredits, spendCredits } from "@/lib/billing/credits";
-import { demoGeneration, streamJson } from "@/lib/llm/demo";
+import { demoOutput, trickle } from "@/lib/llm/demo";
+import { isRedesign } from "@/lib/llm/intent";
 import { modelFor } from "@/lib/llm/models";
 import { loadPlaybook, pickPlaybook } from "@/lib/llm/playbooks";
-import { createPrompt, editPrompt, systemPrompt } from "@/lib/llm/prompt";
+import { createPrompt, editPrompt, repairPrompt, systemPrompt } from "@/lib/llm/prompt";
 import { readOwnerId } from "@/lib/owner";
-import { normalizeBrief, normalizeSpec } from "@/lib/spec/normalize";
-import { generationSchema } from "@/lib/spec/schema";
-import { sites } from "@/lib/store/sites";
+import { checkPage } from "@/lib/site/check";
+import { finalizeHtml, stripCompiledCss } from "@/lib/site/finalize";
+import { applyEdits, parseOutput, RS, type FinalResult } from "@/lib/site/protocol";
+import { normalizeBrief, normalizeSuggestions } from "@/lib/spec/normalize";
+import { sites, type Site } from "@/lib/store/sites";
 
-// A full site from Sonnet can take close to a minute.
-export const maxDuration = 120;
+// Writing a whole page can take a minute or two.
+export const maxDuration = 300;
 
 const MAX_MESSAGE = 2000;
+const CACHE = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
 
 function fail(status: number, message: string) {
   return Response.json({ error: message }, { status });
 }
 
+const safeJson = (text: string | null) => {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
 /*
-  POST { message: string } adds a chat message and streams the updated site
-  as JSON text (consumed by useObject on the client).
-  POST { resume: true } builds the first version from the message saved when
-  the site was created.
+  POST { message } or { resume: true }.
+
+  Streams plain text: the model's tagged output as it's written, then
+  control records (protocol.ts): STATUS while checking and repairing, and
+  DONE with the final page. The work runs to the end even if the browser
+  goes away, and every result is saved as a new version.
 */
 export async function POST(request: Request, context: RouteContext<"/api/sites/[id]/generate">) {
   const { id } = await context.params;
@@ -38,7 +54,7 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
   let message: string;
 
   if (resume) {
-    if (site.spec) return fail(409, "This site is already built.");
+    if (site.html) return fail(409, "This site is already built.");
     const first = history.find((m) => m.role === "user");
     if (!first) return fail(400, "Nothing to build from.");
     message = first.content;
@@ -50,81 +66,182 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
     history = [...history, { role: "user", content: message }];
   }
 
-  const editing = site.spec !== null;
-  const model = modelFor(editing ? "edit" : "generate");
+  const editing = site.html !== null;
+  const action = !editing ? "build" : isRedesign(message) ? "redesign" : "edit";
+  const writer = modelFor(action === "edit" ? "edit" : "generate");
+  const fixer = modelFor("edit");
 
-  // Demo mode: no API key configured.
-  if (!model) {
-    const generation = editing
-      ? {
-          reply: "Demo mode can't make changes yet. Add ANTHROPIC_API_KEY to .env.local and ask again.",
-          brief: site.brief,
-          site: site.spec!,
-          suggestions: [],
-        }
-      : demoGeneration(message, site.language);
-    const brief = normalizeBrief(generation.brief, site.brief);
-    const spec = normalizeSpec(generation.site, brief);
-    await store.saveSpec(id, spec, brief);
-    await store.addMessage(id, { role: "assistant", content: generation.reply });
-    return createTextStreamResponse({
-      stream: streamJson({ reply: generation.reply, brief, site: spec, suggestions: generation.suggestions }),
-    });
+  // Charge before calling the model (demo mode is free); refund if it fails.
+  let charged = 0;
+  if (writer) {
+    const spend = await spendCredits(owner, action);
+    if (!spend.ok) {
+      return fail(402, `You need ${spend.needed} credits for this and have ${spend.balance}.`);
+    }
+    charged = spend.charged;
   }
 
-  // The playbook for this kind of business, from what we know so far.
   const firstMessage = history.find((m) => m.role === "user")?.content;
-  const playbookId = pickPlaybook(site.brief?.category, firstMessage, message);
-  const playbook = await loadPlaybook(playbookId);
+  const playbook = await loadPlaybook(pickPlaybook(site.brief?.category, firstMessage, message));
+  const currentPage = site.html ? stripCompiledCss(site.html) : null;
 
-  // Charge before calling the model; refund if it fails.
-  const spend = await spendCredits(owner, editing ? "edit" : "build");
-  if (!spend.ok) {
-    return Response.json(
-      { error: `You need ${spend.needed} credits for this and have ${spend.balance}.`, code: "no_credits" },
-      { status: 402 },
-    );
-  }
-  let refunded = false;
-  const refund = async () => {
-    if (refunded || !spend.ok) return;
-    refunded = true;
-    await refundCredits(owner, spend.charged, `refund:${id}:${nanoid(8)}`);
-  };
-
-  const result = streamText({
-    model: model.model,
-    instructions: {
-      role: "system",
-      content: await systemPrompt(),
-      // Same prompt every time, so Anthropic serves it from cache after the first call.
-      providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+  let controller!: ReadableStreamDefaultController<string>;
+  let open = true;
+  const stream = new ReadableStream<string>({
+    start(c) {
+      controller = c;
     },
-    prompt: editing
-      ? editPrompt({ brief: site.brief, site: site.spec!, history: history.slice(0, -1), message, playbook })
-      : createPrompt(message, site.language, playbook),
-    output: Output.object({ schema: generationSchema }),
-    maxOutputTokens: 8000,
-    async onError({ error }) {
-      console.error("generate: model error", error instanceof Error ? error.message : error);
-      await refund();
-    },
-    async onEnd({ output, usage }) {
-      if (!output) {
-        console.error("generate: no valid output");
-        await refund();
-        return;
-      }
-      const brief = normalizeBrief(output.brief, site.brief);
-      const spec = normalizeSpec(output.site, brief);
-      await store.saveSpec(id, spec, brief);
-      await store.addMessage(id, { role: "assistant", content: output.reply.trim() || "Done." });
-      console.info("generate: saved", { site: id, model: model.id, editing, playbook: playbookId, usage });
+    cancel() {
+      open = false;
     },
   });
+  const send = (text: string) => {
+    if (!open) return;
+    try {
+      controller.enqueue(text);
+    } catch {
+      open = false;
+    }
+  };
 
-  // Finish and save even if the browser disconnects mid-stream.
-  void result.consumeStream();
+  const work = (async () => {
+    let text = "";
+    let result: FinalResult;
+    try {
+      if (!writer) {
+        text = editing
+          ? "<reply>Demo mode can't change pages. Add ANTHROPIC_API_KEY to .env.local and ask again.</reply>"
+          : demoOutput(message);
+        for await (const piece of trickle(text)) send(piece);
+      } else {
+        const response = streamText({
+          model: writer.model,
+          instructions: { role: "system", content: await systemPrompt(), providerOptions: CACHE },
+          prompt: editing
+            ? editPrompt({
+                brief: site.brief,
+                page: currentPage!,
+                history: history.slice(0, -1),
+                message,
+                playbook,
+                redesign: action === "redesign",
+              })
+            : createPrompt(message, site.language, playbook),
+          maxOutputTokens: action === "edit" ? 8000 : 24000,
+        });
+        for await (const delta of response.textStream) {
+          text += delta;
+          send(delta);
+        }
+      }
 
-  return createTextStreamResponse({ stream: toTextStream({ stream: result.stream }) });
+      result = await finishTurn({ site, text, currentPage, message, charged, fixer, send });
+      if (!result.ok && charged > 0) await refundCredits(owner, charged, `refund:${id}:${nanoid(8)}`);
+    } catch (error) {
+      console.error("generate: failed", error instanceof Error ? error.message : error);
+      if (charged > 0) await refundCredits(owner, charged, `refund:${id}:${nanoid(8)}`);
+      result = {
+        ok: false, html: null, versionId: null, reply: "", suggestions: [], repaired: [], issues: [], charged: 0,
+        error: "Something went wrong while writing your site. Your credits are back. Try again.",
+      };
+    }
+    send(`${RS}DONE ${JSON.stringify(result)}`);
+    if (open) {
+      try {
+        controller.close();
+      } catch {}
+    }
+  })();
+
+  // Keep working (and saving) after the response ends.
+  after(() => work);
+
+  return new Response(stream.pipeThrough(new TextEncoderStream()), {
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
+  });
+}
+
+async function finishTurn({
+  site,
+  text,
+  currentPage,
+  message,
+  charged,
+  fixer,
+  send,
+}: {
+  site: Site;
+  text: string;
+  currentPage: string | null;
+  message: string;
+  charged: number;
+  fixer: ReturnType<typeof modelFor>;
+  send: (text: string) => void;
+}): Promise<FinalResult> {
+  const store = sites();
+  const parsed = parseOutput(text);
+  const brief = normalizeBrief(safeJson(parsed.briefRaw), site.brief);
+  const suggestions = normalizeSuggestions(parsed.suggestions);
+  const reply = parsed.reply || "Done.";
+  const base = (extra: Partial<FinalResult>): FinalResult => ({
+    ok: true, html: site.html, versionId: null, reply, suggestions, repaired: [], issues: [], charged, ...extra,
+  });
+
+  // 1. The page: a full rewrite, or edits applied to the current page.
+  let page: string | null = null;
+  let failedEdits: string[] = [];
+  if (parsed.page && parsed.pageDone) {
+    page = parsed.page;
+  } else if (parsed.page && !parsed.pageDone) {
+    return base({ ok: false, error: "The page was cut off before it finished. Your credits are back. Try again." });
+  } else if (parsed.edits.length && currentPage) {
+    const applied = applyEdits(currentPage, parsed.edits);
+    page = applied.html;
+    failedEdits = applied.failed.map(
+      (e) => `This <find> text is not on the page, so that edit was skipped: "${e.find.trim().slice(0, 140)}". Copy the text exactly.`,
+    );
+  }
+
+  if (!page) {
+    if (!currentPage) return base({ ok: false, error: "No page came back. Your credits are back. Try again." });
+    // A reply without changes, e.g. "that isn't possible yet".
+    await store.addMessage(site.id, { role: "assistant", content: reply });
+    return base({});
+  }
+
+  // 2. Check it; fix problems once with the fast model, free for the owner.
+  send(`${RS}STATUS Checking the page`);
+  let checked = checkPage(page, brief);
+  let problems = [...failedEdits, ...checked.issues];
+  const repaired: string[] = [];
+  if (problems.length && fixer) {
+    send(`${RS}STATUS Fixing ${problems.length === 1 ? "a small problem" : `${problems.length} small problems`}`);
+    try {
+      const fix = await generateText({
+        model: fixer.model,
+        instructions: { role: "system", content: await systemPrompt(), providerOptions: CACHE },
+        prompt: repairPrompt({ page: checked.html, problems, brief }),
+        maxOutputTokens: 6000,
+      });
+      const fixed = parseOutput(fix.text);
+      if (fixed.edits.length) {
+        const applied = applyEdits(checked.html, fixed.edits);
+        const again = checkPage(applied.html, brief);
+        repaired.push(...problems.filter((p) => !again.issues.includes(p)));
+        checked = again;
+        problems = again.issues;
+      }
+    } catch (error) {
+      console.error("generate: repair failed", error instanceof Error ? error.message : error);
+    }
+  }
+  if (checked.removed.length) console.info("generate: removed", checked.removed);
+
+  // 3. Compile Tailwind and save as a new version.
+  send(`${RS}STATUS Finishing`);
+  const html = await finalizeHtml(checked.html);
+  const versionId = await store.saveDraft(site.id, html, brief, brief.name ?? brief.workingName, message.slice(0, 80));
+  await store.addMessage(site.id, { role: "assistant", content: reply });
+
+  return base({ html, versionId, repaired, issues: problems });
 }

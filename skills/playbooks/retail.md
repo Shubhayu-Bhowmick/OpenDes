@@ -2,8 +2,8 @@
 
 Visitors want: do you have it, do you fix it, how fast, how much, where are you, do you deliver.
 
-- Theme: bazaar. Ledger for premium electronics or furniture.
-- Hero: `split` for bold local shops, `left` when prices are known. Primary button: "Call the shop" or "WhatsApp us".
-- Offerings: `menu` for repair price lists, `cards` for product categories.
-- Then: highlights (same-day repair, home delivery, brands stocked, only if said), steps if they repair or deliver, contact with hours and map link.
+- Design direction: bold, bright, direct. High-contrast colour blocks (signboard red and yellow, electric blue), heavy condensed display type, big prices, sticker or signboard motifs. Premium electronics or furniture: sober and spacious instead.
+- Bold idea options: a shop-signboard hero, a repair price list like a counter card, a "same-day" badge if they said so.
+- First screen: what they sell or fix and where, plus "Call the shop" or "WhatsApp us".
+- Then categories or a repair price list, what makes them reliable (from facts given), how repair or delivery works, contact with hours and directions.
 - Never invent warranties, brand partnerships or "authorised" status.

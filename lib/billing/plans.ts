@@ -3,9 +3,11 @@
   Money is in minor units (paise or cents) to avoid rounding.
 
   Our cost per action, roughly (December 2026 prices):
-  - a new site with Sonnet 5.5: about ₹5 ($0.06)
-  - a change with Haiku 5.5: under ₹0.50 ($0.005)
-  So 1 credit costs us at most about ₹0.50. Credits never expire.
+  - a new site (Sonnet 5.5 writes about 8k tokens of HTML): about ₹8
+  - a redesign (Sonnet rewrites the page): about ₹6 to ₹9
+  - a change (Haiku 5.5 writes small edits): well under ₹1
+  Automatic repairs after a failed check are free for the owner.
+  Credits never expire.
 
   We charge only for what costs us money: AI work, as credits.
   Publishing is free, on an OpenDes address or on a domain the owner
@@ -19,14 +21,16 @@
 */
 
 export const CREDIT_COST = {
-  /** Building a brand-new site from a message. */
-  build: 10,
-  /** Each change asked for in the builder chat. */
+  /** A brand-new site: the AI designs and writes the whole page (about ₹8 on Sonnet). */
+  build: 20,
+  /** A new look for an existing site: the whole page again (Sonnet). */
+  redesign: 8,
+  /** A change: small edits to the page (Haiku, well under ₹1). */
   edit: 1,
 } as const;
 
 /** Credits every new account gets once: one site plus about 20 changes. */
-export const WELCOME_CREDITS = 30;
+export const WELCOME_CREDITS = 40;
 
 export type Currency = "INR" | "USD";
 export type PackId = "credits-100" | "credits-200";

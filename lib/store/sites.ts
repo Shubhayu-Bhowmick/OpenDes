@@ -1,18 +1,21 @@
 import "server-only";
 import { neon } from "@neondatabase/serverless";
 import { nanoid } from "nanoid";
-import type { Brief, SiteSpec } from "@/lib/spec/schema";
+import type { Brief } from "@/lib/spec/schema";
 
 /*
-  Sites and their chat history.
+  Sites, their versions and their chat history.
   Neon Postgres when DATABASE_URL is set. Otherwise an in-memory store, which
   is fine for local development but loses everything on restart and does not
   work across serverless instances, so it refuses to run in production.
 
+  Every saved page is a version (site_versions), which gives undo and
+  restore. sites.html is the current draft; sites.published_html is live.
+
   Tables are created on first use for now; move to Drizzle migrations later.
 */
 
-export type Language = SiteSpec["language"];
+export type Language = "en" | "hi" | "both";
 
 export type Site = {
   id: string;
@@ -20,30 +23,33 @@ export type Site = {
   name: string;
   language: Language;
   slug: string | null;
-  spec: SiteSpec | null;
+  /** The current draft page (compiled HTML). */
+  html: string | null;
   /** What we know about the business: the builder's memory between turns. */
   brief: Brief | null;
-  publishedSpec: SiteSpec | null;
+  publishedHtml: string | null;
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
-export type SiteSummary = Pick<Site, "id" | "name" | "slug" | "publishedAt" | "updatedAt"> & {
-  theme: string | null;
-};
-
+export type SiteSummary = Pick<Site, "id" | "name" | "slug" | "publishedAt" | "updatedAt">;
 export type Message = { role: "user" | "assistant"; content: string };
+export type VersionInfo = { id: string; note: string; createdAt: string };
 
 interface Store {
   createSite(ownerId: string, firstMessage: string, language: Language): Promise<string>;
   getSite(id: string): Promise<Site | null>;
   listSites(ownerId: string): Promise<SiteSummary[]>;
-  saveSpec(id: string, spec: SiteSpec, brief?: Brief | null): Promise<void>;
+  /** Saves a new draft version and returns its id. */
+  saveDraft(id: string, html: string, brief: Brief | null, name: string, note: string): Promise<string>;
+  listVersions(id: string): Promise<VersionInfo[]>;
+  /** Makes an older version the current draft (as a new version). */
+  restoreVersion(id: string, versionId: string): Promise<{ html: string; versionId: string } | null>;
   addMessage(siteId: string, message: Message): Promise<void>;
   getMessages(siteId: string): Promise<Message[]>;
   publish(id: string, slug: string): Promise<void>;
-  getPublished(slug: string): Promise<SiteSpec | null>;
+  getPublishedHtml(slug: string): Promise<string | null>;
   slugOwner(slug: string): Promise<string | null>;
 }
 
@@ -61,14 +67,23 @@ function neonStore(url: string): Store {
         name text NOT NULL DEFAULT '',
         language text NOT NULL DEFAULT 'en',
         slug text UNIQUE,
-        spec jsonb,
-        published_spec jsonb,
         published_at timestamptz,
         created_at timestamptz NOT NULL DEFAULT now(),
         updated_at timestamptz NOT NULL DEFAULT now()
       )`;
       await sql`CREATE INDEX IF NOT EXISTS sites_owner_idx ON sites (owner_id, updated_at DESC)`;
       await sql`ALTER TABLE sites ADD COLUMN IF NOT EXISTS brief jsonb`;
+      await sql`ALTER TABLE sites ADD COLUMN IF NOT EXISTS html text`;
+      await sql`ALTER TABLE sites ADD COLUMN IF NOT EXISTS published_html text`;
+      await sql`CREATE TABLE IF NOT EXISTS site_versions (
+        id text PRIMARY KEY,
+        site_id text NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
+        html text NOT NULL,
+        brief jsonb,
+        note text NOT NULL DEFAULT '',
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE INDEX IF NOT EXISTS site_versions_site_idx ON site_versions (site_id, created_at DESC)`;
       await sql`CREATE TABLE IF NOT EXISTS site_messages (
         id bigserial PRIMARY KEY,
         site_id text NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
@@ -92,9 +107,9 @@ function neonStore(url: string): Store {
     name: r.name as string,
     language: r.language as Language,
     slug: (r.slug as string) ?? null,
-    spec: (r.spec as SiteSpec) ?? null,
+    html: (r.html as string) ?? null,
     brief: (r.brief as Brief) ?? null,
-    publishedSpec: (r.published_spec as SiteSpec) ?? null,
+    publishedHtml: (r.published_html as string) ?? null,
     publishedAt: iso(r.published_at),
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
@@ -116,22 +131,38 @@ function neonStore(url: string): Store {
     async listSites(ownerId) {
       await ensure();
       const rows = await sql`
-        SELECT id, name, slug, published_at, updated_at, spec->>'theme' AS theme
-        FROM sites WHERE owner_id = ${ownerId} ORDER BY updated_at DESC LIMIT 50`;
+        SELECT id, name, slug, published_at, updated_at FROM sites
+        WHERE owner_id = ${ownerId} ORDER BY updated_at DESC LIMIT 50`;
       return rows.map((r) => ({
         id: r.id as string,
         name: r.name as string,
         slug: (r.slug as string) ?? null,
         publishedAt: iso(r.published_at),
         updatedAt: iso(r.updated_at)!,
-        theme: (r.theme as string) ?? null,
       }));
     },
-    async saveSpec(id, spec, brief) {
+    async saveDraft(id, html, brief, name, note) {
       await ensure();
-      await sql`UPDATE sites SET spec = ${JSON.stringify(spec)}::jsonb,
-        brief = COALESCE(${brief ? JSON.stringify(brief) : null}::jsonb, brief),
-        name = ${spec.name}, updated_at = now() WHERE id = ${id}`;
+      const versionId = nanoid(12);
+      const briefJson = brief ? JSON.stringify(brief) : null;
+      await sql`INSERT INTO site_versions (id, site_id, html, brief, note) VALUES (${versionId}, ${id}, ${html}, ${briefJson}::jsonb, ${note})`;
+      await sql`UPDATE sites SET html = ${html}, brief = COALESCE(${briefJson}::jsonb, brief), name = ${name}, updated_at = now() WHERE id = ${id}`;
+      return versionId;
+    },
+    async listVersions(id) {
+      await ensure();
+      const rows = await sql`SELECT id, note, created_at FROM site_versions WHERE site_id = ${id} ORDER BY created_at DESC LIMIT 30`;
+      return rows.map((r) => ({ id: r.id as string, note: r.note as string, createdAt: iso(r.created_at)! }));
+    },
+    async restoreVersion(id, versionId) {
+      await ensure();
+      const rows = await sql`SELECT html, brief, note FROM site_versions WHERE id = ${versionId} AND site_id = ${id}`;
+      if (!rows[0]) return null;
+      const html = rows[0].html as string;
+      const brief = (rows[0].brief as Brief) ?? null;
+      const site = await this.getSite(id);
+      const newId = await this.saveDraft(id, html, brief, site?.name ?? "", `Restored: ${rows[0].note as string}`);
+      return { html, versionId: newId };
     },
     async addMessage(siteId, message) {
       await ensure();
@@ -145,12 +176,12 @@ function neonStore(url: string): Store {
     },
     async publish(id, slug) {
       await ensure();
-      await sql`UPDATE sites SET slug = ${slug}, published_spec = spec, published_at = now(), updated_at = now() WHERE id = ${id}`;
+      await sql`UPDATE sites SET slug = ${slug}, published_html = html, published_at = now(), updated_at = now() WHERE id = ${id}`;
     },
-    async getPublished(slug) {
+    async getPublishedHtml(slug) {
       await ensure();
-      const rows = await sql`SELECT published_spec FROM sites WHERE slug = ${slug} AND published_spec IS NOT NULL`;
-      return (rows[0]?.published_spec as SiteSpec) ?? null;
+      const rows = await sql`SELECT published_html FROM sites WHERE slug = ${slug} AND published_html IS NOT NULL`;
+      return (rows[0]?.published_html as string) ?? null;
     },
     async slugOwner(slug) {
       await ensure();
@@ -162,21 +193,22 @@ function neonStore(url: string): Store {
 
 /* ---------- Memory (local development only) ---------- */
 
-type MemoryDb = { sites: Map<string, Site>; messages: Map<string, Message[]> };
+type MemoryVersion = { id: string; siteId: string; html: string; brief: Brief | null; note: string; createdAt: string };
+type MemoryDb = { sites: Map<string, Site>; messages: Map<string, Message[]>; versions: MemoryVersion[] };
 
 function memoryStore(): Store {
-  const g = globalThis as typeof globalThis & { __opendesMemory?: MemoryDb };
-  g.__opendesMemory ??= { sites: new Map(), messages: new Map() };
-  const db = g.__opendesMemory;
+  const g = globalThis as typeof globalThis & { __opendesMemory2?: MemoryDb };
+  g.__opendesMemory2 ??= { sites: new Map(), messages: new Map(), versions: [] };
+  const db = g.__opendesMemory2;
   const now = () => new Date().toISOString();
 
-  return {
+  const store: Store = {
     async createSite(ownerId, firstMessage, language) {
       const id = nanoid(12);
       const t = now();
       db.sites.set(id, {
-        id, ownerId, name: "", language, slug: null, spec: null, brief: null,
-        publishedSpec: null, publishedAt: null, createdAt: t, updatedAt: t,
+        id, ownerId, name: "", language, slug: null, html: null, brief: null,
+        publishedHtml: null, publishedAt: null, createdAt: t, updatedAt: t,
       });
       db.messages.set(id, [{ role: "user", content: firstMessage }]);
       return id;
@@ -189,14 +221,28 @@ function memoryStore(): Store {
       return [...db.sites.values()]
         .filter((s) => s.ownerId === ownerId)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .map((s) => ({ id: s.id, name: s.name, slug: s.slug, publishedAt: s.publishedAt, updatedAt: s.updatedAt, theme: s.spec?.theme ?? null }));
+        .map((s) => ({ id: s.id, name: s.name, slug: s.slug, publishedAt: s.publishedAt, updatedAt: s.updatedAt }));
     },
-    async saveSpec(id, spec, brief) {
+    async saveDraft(id, html, brief, name, note) {
       const site = db.sites.get(id);
-      if (site) {
-        Object.assign(site, { spec: structuredClone(spec), name: spec.name, updatedAt: now() });
-        if (brief) site.brief = structuredClone(brief);
-      }
+      const versionId = nanoid(12);
+      db.versions.push({ id: versionId, siteId: id, html, brief: brief ? structuredClone(brief) : null, note, createdAt: now() });
+      if (site) Object.assign(site, { html, name, updatedAt: now(), ...(brief ? { brief: structuredClone(brief) } : {}) });
+      return versionId;
+    },
+    async listVersions(id) {
+      return db.versions
+        .filter((v) => v.siteId === id)
+        .slice(-30)
+        .reverse()
+        .map((v) => ({ id: v.id, note: v.note, createdAt: v.createdAt }));
+    },
+    async restoreVersion(id, versionId) {
+      const v = db.versions.find((x) => x.id === versionId && x.siteId === id);
+      if (!v) return null;
+      const site = db.sites.get(id);
+      const newId = await store.saveDraft(id, v.html, v.brief, site?.name ?? "", `Restored: ${v.note}`);
+      return { html: v.html, versionId: newId };
     },
     async addMessage(siteId, message) {
       db.messages.get(siteId)?.push(message);
@@ -208,16 +254,16 @@ function memoryStore(): Store {
     },
     async publish(id, slug) {
       const site = db.sites.get(id);
-      if (site) Object.assign(site, { slug, publishedSpec: structuredClone(site.spec), publishedAt: now(), updatedAt: now() });
+      if (site) Object.assign(site, { slug, publishedHtml: site.html, publishedAt: now(), updatedAt: now() });
     },
-    async getPublished(slug) {
-      const site = [...db.sites.values()].find((s) => s.slug === slug && s.publishedSpec);
-      return site?.publishedSpec ? structuredClone(site.publishedSpec) : null;
+    async getPublishedHtml(slug) {
+      return [...db.sites.values()].find((s) => s.slug === slug && s.publishedHtml)?.publishedHtml ?? null;
     },
     async slugOwner(slug) {
       return [...db.sites.values()].find((s) => s.slug === slug)?.id ?? null;
     },
   };
+  return store;
 }
 
 let store: Store | undefined;

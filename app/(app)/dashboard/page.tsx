@@ -16,7 +16,7 @@ async function MySites() {
       list = (await sites().listSites(owner)).map((s) => ({
         id: s.id,
         name: s.name,
-        theme: s.theme,
+        theme: null,
         live: s.publishedAt !== null,
       }));
     } catch (error) {

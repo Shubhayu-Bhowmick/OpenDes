@@ -144,7 +144,7 @@ export function Features() {
 function ratesFor(currency: Currency): [string, string, string][] {
   const [small, large] = PRICE_BOOK[currency];
   return [
-    ["Build your site", `${WELCOME_CREDITS} credits to start, enough for one site and about 20 changes`, "Free"],
+    ["Build your site", `${WELCOME_CREDITS} credits to start, enough for your first site and about 20 changes`, "Free"],
     ["Publish on an OpenDes address", "hosting included, for as long as you keep the site", "Free"],
     [packName(small), `a change uses ${CREDIT_COST.edit} credit, a new site ${CREDIT_COST.build}`, formatPrice(small.price, currency)],
     [packName(large), "for bigger rewrites or several sites, credits never expire", formatPrice(large.price, currency)],

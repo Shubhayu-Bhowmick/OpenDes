@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/sites/**": ["./skills/**/*.md"],
   },
+  // Tailwind's compiler ships native addons; load them from node_modules at runtime.
+  serverExternalPackages: ["@tailwindcss/node", "@tailwindcss/oxide", "lightningcss"],
   partialPrefetching: true,
   turbopack: {
     rules: {

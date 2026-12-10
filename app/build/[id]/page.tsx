@@ -31,11 +31,10 @@ async function BuilderLoader({
       initial={{
         id: site.id,
         slug: site.slug,
-        spec: site.spec,
+        html: site.html,
         messages,
-        published: site.publishedSpec !== null,
-        unpublishedChanges:
-          site.publishedSpec !== null && JSON.stringify(site.publishedSpec) !== JSON.stringify(site.spec),
+        published: site.publishedHtml !== null,
+        unpublishedChanges: site.publishedHtml !== null && site.publishedHtml !== site.html,
         demo: modelFor("generate") === null,
         billing,
         payment,

@@ -4,29 +4,32 @@ OpenDes turns a short description of a business into a fast, good-looking websit
 
 ## The core idea
 
-The model does not write a website. It writes a **site spec**: validated JSON describing sections, copy and style tokens. OpenDes renders that spec with its own section components. This gives us:
+The model writes the website: a complete HTML page styled with Tailwind classes. That's what makes the sites distinctive instead of templated. Everything around the model exists to make that safe, cheap and reliable:
 
-- instant previews in the browser (no per-user sandbox, no build step)
-- almost no broken output, because the spec is validated with Zod and bad output is retried
-- hosting that costs close to nothing, because published sites are rendered from stored specs and cached
-- consistent design quality, because the section components and style tokens are ours
+- the page streams into a sandboxed live preview while it's written
+- small changes come back as find-and-replace edits, not a whole new page, because output tokens are the main cost
+- a deterministic check runs on every result, and one automatic repair (free to the owner) fixes what it finds
+- Tailwind is compiled on our server, so published pages ship only the CSS they use and load no scripts from a CDN
+- every saved result is a version, so any change can be undone
 
 ## Folder map
 
 | Path | Purpose |
 |---|---|
 | `app/page.tsx` | Landing page |
-| `app/(app)/dashboard` | Signed-in builder: chat, preview, publish (later) |
-| `app/s/[slug]` | Public published sites, rendered from the stored spec (later) |
-| `app/api/chat` | Streams model output for the builder chat (later) |
+| `app/(app)/dashboard` | Your sites and the composer that starts a new one |
+| `app/build/[id]` | The builder: chat, live preview, code view, history, publish |
+| `app/s/[slug]` | Published sites, served as stored HTML under a sandbox CSP |
+| `app/api/sites/[id]/generate` | Streams a turn: model output, then check, repair, compile, save |
 | `app/api/upload` | Asset uploads (later) |
 | `app/api/webhooks/payu` | PayU server-to-server callback. Orders are marked paid here only (later) |
 | `app/actions` | Server actions (waitlist today) |
 | `components/landing` | Landing page components |
-| `components/sections` | Section components that render a site spec (hero, features, pricing, faq, footer and so on) |
+| `components/builder` | Builder UI, sandboxed preview frame, checkout dialog |
 | `components/ui` | shadcn/ui primitives |
 | `lib/llm` | Provider registry, role-to-model config, one `runRole()` wrapper with fallbacks, usage and cost logging |
-| `lib/spec` | Zod schema for the site spec and helpers to apply edits as diffs |
+| `lib/site` | Output protocol and edits, page check, Tailwind compile |
+| `lib/spec` | The business brief schema and clamping helpers |
 | `lib/storage` | `uploadAsset()` and `getAssetUrl()`. The only place that knows which S3-compatible store is in use |
 | `lib/db` | Database access (Neon Postgres). Drizzle comes next |
 | `lib/payments` | PayU behind `createCheckout()` and `handleWebhook()`, so the provider can change |
@@ -36,7 +39,7 @@ The model does not write a website. It writes a **site spec**: validated JSON de
 
 **Models.** Product code never names a model or provider. It asks for a role (`router`, `generate`, `editLarge`, `editSmall`, `caption`, `vision`, `image`). `lib/llm/config.ts` maps roles to `provider:model` strings. Anthropic and OpenAI are registered first. OpenRouter is added later to test cheaper models. Prompt caches are per model, so each model gets its own cached prefix.
 
-**Edits.** The model returns diffs to the spec, not whole specs. Output tokens are the main cost.
+**Edits.** A change comes back as `<edit><find>…</find><replace>…</replace></edit>` blocks copied from the current page. A new site or a redesign writes the whole page.
 
 **Storage.** Assets live in S3-compatible object storage. Neon Object Storage is used for development and uploads. Its free plan shares a small egress allowance with the database, so published-site assets move to Cloudflare R2 (free egress, Cloudflare CDN in front) before public launch. Only `lib/storage` changes.
 
@@ -63,37 +66,50 @@ The model does not write a website. It writes a **site spec**: validated JSON de
 ## Security notes
 
 - API keys and the database URL live in `.env.local` and in Vercel settings only. Nothing secret uses a `NEXT_PUBLIC_` prefix.
-- Sites are rendered from specs through our own components. Never render model-written HTML or JavaScript.
+- Model-written HTML is untrusted. The builder preview is an iframe with `sandbox="allow-scripts"` only (opaque origin: no cookies, no access to the app). Published pages are sent with a `Content-Security-Policy: sandbox …` header for the same effect. The check strips iframes, objects, embeds, `<base>`, meta refreshes, outside scripts and `javascript:` links.
 - Serve published sites and user assets from a different domain than the signed-in app, so cookies are not shared.
 - Sanitize or reject SVG uploads.
 
-## The builder (v1)
+## The builder (v2: AI-written HTML)
 
-Flow: the dashboard composer calls `createSite` (server action), which stores the first message and opens `/build/[id]`. The builder page calls `POST /api/sites/[id]/generate` with `{ resume: true }`, and the model streams `{ reply, site }` JSON. `useObject` parses it as it arrives and the preview renders the partial site live. Every later chat message is an edit: the model receives the current spec plus recent chat and returns the full updated spec. Publishing (`publishSite`) copies the draft spec to `published_spec`, gives the site a slug and expires the `site:<slug>` cache tag. `/s/[slug]` renders the published spec, cached with `"use cache"`.
+Flow: the dashboard composer calls `createSite`, which stores the first message and opens `/build/[id]`. The builder calls `POST /api/sites/[id]/generate` with `{ resume: true }` for the first build, then `{ message }` for each change. The response is a text stream of the model's tagged output, with our own control records after it (each starts with the `\u001e` character): `STATUS <text>` while checking and fixing, then `DONE <json>` with the final result. The work runs inside `after()`, so a closed tab doesn't lose a paid turn.
+
+A turn on the server:
+1. Decide the action: `build` (no page yet), `redesign` (`lib/llm/intent.ts`, a new look across the page) or `edit`. Charge credits.
+2. Stream the model. Build and redesign use the generate model and write a full `<page>`; edits use the edit model and return `<edits>`.
+3. Parse (`lib/site/protocol.ts`), update the brief, apply the edits (exact match, then whitespace-tolerant). A cut-off page or edits that don't apply fail the turn and refund it.
+4. Check the page (`lib/site/check.ts`, parse5): strip unsafe tags, then list problems (missing title, viewport or h1; placeholder text; phone numbers not in the brief; no call or WhatsApp link when there's a phone; outside images; over 200 KB).
+5. If there are problems, one repair call with the edit model returns edits; apply them and check again.
+6. Compile Tailwind for exactly the classes used (`lib/site/finalize.ts`) and inline it as `<style data-opendes="tailwind">`.
+7. Save as a new version (`site_versions`) and as the draft (`sites.html`).
+
+While a page streams, the preview loads Tailwind's browser build (preview only) so the half-written page looks right; the final page uses the compiled CSS. The preview is two iframes swapped on load, so updates don't flicker. A small reporter script in the preview sends script errors and sideways scrolling on phones back to the builder, which offers a "Fix" chip.
+
+Publishing copies `sites.html` to `published_html` and expires the `site:<slug>` cache tag. `/s/[slug]` is a route handler that returns the stored HTML.
 
 | Piece | File |
 |---|---|
-| Spec schema (what the AI writes) | `lib/spec/schema.ts` |
-| Clamping and safety (lengths, phone numbers, links, CTA fallbacks) | `lib/spec/normalize.ts` |
-| Curated themes (AI picks an id, never colours) | `lib/spec/themes.ts` |
-| Renderer, shared by preview and live pages (container queries) | `components/sections/` |
+| Output format, stream parsing, edits | `lib/site/protocol.ts` |
+| Safety and quality check | `lib/site/check.ts` |
+| Tailwind compile (native addons, so listed in `serverExternalPackages`) | `lib/site/finalize.ts` |
+| Brief schema and clamping | `lib/spec/schema.ts`, `lib/spec/normalize.ts` |
+| Redesign or edit routing (no model call) | `lib/llm/intent.ts` |
 | Model roles and registry | `lib/llm/models.ts` |
-| System prompt from `skills/*.md` (cached by Anthropic) | `lib/llm/prompt.ts` |
+| Prompts from `skills/*.md` (system prompt cached) | `lib/llm/prompt.ts` |
 | Demo mode when no key is set | `lib/llm/demo.ts` |
-| Sites and messages (Neon, or memory in dev) | `lib/store/sites.ts` |
+| Sites, versions and messages (Neon, or memory in dev) | `lib/store/sites.ts` |
+| Preview frame and reporter | `components/builder/preview-frame.tsx` |
 | Anonymous owner cookie (until sign-in) | `lib/owner.ts` |
 
-Known gaps: no sign-in (cookie ownership only), no rate limiting on generation, no photo uploads, edits regenerate the full spec (simple but costs more than diffs), and opening the builder twice while the first build runs can start two builds.
+Known gaps: no sign-in (cookie ownership only), no rate limiting on generation, no photo uploads, and published sites share the app's domain (the CSP sandbox isolates them, but move them to a separate domain before launch).
 
 ## Context engineering (how a turn is built)
 
-Each generation returns `{ reply, brief, site, suggestions }` (`lib/spec/schema.ts`).
-
-- **Brief = memory.** A structured record of the business (name or working name, category, city and area, offerings marked confirmed or assumed, contact, facts the owner stated, style wishes, assumptions, missing details). It's saved on the site (`sites.brief`) and sent back on every turn, so details survive however long the chat gets. `normalizeBrief` never drops a contact detail once given, and `normalizeSpec` copies brief contacts onto the site.
-- **System prompt** (cached): role, how a turn works, themes, and `skills/rules`, `skills/copy`, `skills/styles`. Draft-first: a specific site every time, working names and typical items allowed as marked assumptions, never invented phone numbers, prices, years or reviews.
-- **Per request**: the brief, the current site, the last 10 chat messages, the owner's message fenced in `<owner_message>`, and one playbook from `skills/playbooks` picked by keywords (`lib/llm/playbooks.ts`).
-- **Models**: Sonnet 5.5 builds, Haiku 5.5 edits. If Haiku's redesigns aren't good enough, route style or redesign requests to Sonnet at a higher credit cost.
-- **Suggestions**: 2 or 3 tappable next steps from the model. Ones ending in "…" fill the input; others send at once.
+- **Brief = memory.** A structured record of the business (name or working name, category, city and area, offerings marked confirmed or assumed, contact, facts the owner stated, style wishes, assumptions, missing details). It's saved on the site and sent back every turn, so details survive however long the chat gets. `normalizeBrief` never drops a contact detail once given.
+- **System prompt** (cached): the designer role plus `skills/design`, `skills/rules` and `skills/copy`. Draft-first: a specific, finished-looking site every time; working names and typical items allowed as marked assumptions; never invented phone numbers, prices, years or reviews.
+- **Per request**: the brief, the current page, the last chat messages, the owner's message fenced in `<owner_message>`, and one design direction from `skills/playbooks` picked by keywords.
+- **Models**: Sonnet 5.5 writes pages (build and redesign), Haiku 5.5 makes edits and repairs. Override with `OPENDES_MODEL_GENERATE` and `OPENDES_MODEL_EDIT` (`provider:model-id`, e.g. an OpenAI model).
+- **Suggestions**: 2 or 3 tappable next steps. Ones ending in "…" fill the input; others send at once.
 
 ## Pricing and payments (v1)
 
@@ -103,14 +119,15 @@ We charge only for what costs us money: **credits** for AI work. Building, publi
 
 | What | Price |
 |---|---|
-| Building, previewing, publishing on an OpenDes address | Free, with 30 welcome credits per account |
-| A new site | 10 credits |
+| Building, previewing, publishing on an OpenDes address | Free, with 40 welcome credits per account |
+| A new site | 20 credits |
+| A redesign (new look, whole page rewritten) | 8 credits |
 | A change by chat | 1 credit |
 | 100 credits | ₹99 in India, $4.99 elsewhere (charged as ₹465) |
 | 200 credits | ₹179 in India, $8.99 elsewhere (charged as ₹837) |
 | Connecting your own domain | Free (planned, not built) |
 
-Credits never expire. Our cost: about ₹5 per new site (Sonnet 5.5) and under ₹0.50 per change (Haiku 5.5), plus PayU's fee (about 2% + 18% GST on the fee). Hosting a site on our address costs close to nothing (one cached page in our app).
+Credits never expire. Our cost: a new site or redesign writes a whole page (often 10,000 to 20,000 output tokens on the generate model), so it costs many times more than a change (a few hundred output tokens on the edit model). Recheck credit costs against real usage logs, plus PayU's fee (about 2% + 18% GST on the fee). Hosting a site on our address costs close to nothing (one cached page in our app).
 
 **Regions.** The visitor's country comes from Vercel's `x-vercel-ip-country` header (`lib/geo.ts`), read on the server only. India sees rupees; every other country sees US dollars (`PRICE_BOOK` in `lib/billing/plans.ts`). PayU India always charges in rupees, so each dollar price has a fixed rupee charge, set at about ₹93 to the dollar (December 2026). Checkout says so plainly. Orders record the currency and price shown as well as the rupee amount charged. The landing page rates stream in per visitor; the rest of the page stays static. To sell outside India for real, PayU must enable international cards and Dynamic Currency Conversion on the account (through the PayU account manager). Update the rupee charges if the dollar moves a lot.
 

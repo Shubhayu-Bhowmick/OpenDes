@@ -1,47 +1,44 @@
 "use client";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  useTransition,
-  type KeyboardEvent,
-  type MouseEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { experimental_useObject as useObject } from "@ai-sdk/react";
 import { AnimatePresence, m } from "motion/react";
 import {
   ArrowLeft,
   ArrowUp,
   Check,
+  Code2,
   Coins,
   Copy,
+  Eye,
   ExternalLink,
+  History,
   Loader2,
   MessageSquare,
   Monitor,
   RotateCcw,
   Smartphone,
   Sparkles,
+  Undo2,
+  Wrench,
 } from "lucide-react";
 import { getBillingState, type BillingState } from "@/app/actions/billing";
-import { publishSite } from "@/app/actions/sites";
-import { CREDIT_COST } from "@/lib/billing/plans";
-import { CheckoutDialog, type CheckoutMode } from "./checkout-dialog";
+import { listVersions, publishSite, restoreVersion, type VersionRow } from "@/app/actions/sites";
 import { LogoMark } from "@/components/brand/logo";
-import { SiteRenderer } from "@/components/sections/site-renderer";
-import { normalizeSpec, normalizeSuggestions } from "@/lib/spec/normalize";
-import { generationSchema, type PartialSite, type SiteSpec } from "@/lib/spec/schema";
-import { getTheme } from "@/lib/spec/themes";
+import { CREDIT_COST } from "@/lib/billing/plans";
+import { isRedesign } from "@/lib/llm/intent";
+import { parseOutput, splitStream, type FinalResult } from "@/lib/site/protocol";
+import { CheckoutDialog, type CheckoutMode } from "./checkout-dialog";
+import { PreviewFrame, type PreviewReport } from "./preview-frame";
 
 type Message = { role: "user" | "assistant"; content: string };
 type Device = "phone" | "desktop";
+type Pane = "preview" | "code";
 
 export type BuilderInitial = {
   id: string;
   slug: string | null;
-  spec: SiteSpec | null;
+  html: string | null;
   messages: Message[];
   published: boolean;
   unpublishedChanges: boolean;
@@ -52,21 +49,16 @@ export type BuilderInitial = {
 };
 
 const SOFT = [0.22, 1, 0.36, 1] as const;
-
-const SECTION_LABELS: Record<string, string> = {
-  hero: "Headline",
-  offerings: "Offerings",
-  highlights: "Why choose us",
-  about: "About",
-  steps: "How it works",
-  pricing: "Prices",
-  faq: "Questions",
-  contact: "Contact",
-  cta: "Call to action",
-};
-
-/** Shown until the model offers its own next steps. */
 const DEFAULT_SUGGESTIONS = ["Our shop is called …", "Our phone number is …", "Make it feel more premium"];
+const OUR_STYLE = /<style data-opendes="tailwind">[\s\S]*?<\/style>/g;
+
+type Run = {
+  reply: string;
+  page: string | null;
+  edits: number;
+  status: string | null;
+  bytes: number;
+};
 
 /* ---------- small pieces ---------- */
 
@@ -112,16 +104,17 @@ function Segmented<T extends string>({
   );
 }
 
-function Progress({ site, reply }: { site: PartialSite | undefined; reply?: string }) {
-  const sections = (site?.sections ?? []).filter((s) => s?.type);
-  const steps = [
-    { key: "style", label: site?.theme ? `Style: ${getTheme(site.theme).label}` : "Choosing a style", done: Boolean(site?.theme) },
-    ...sections.map((s, i) => ({
-      key: `${i}-${s!.type}`,
-      label: SECTION_LABELS[s!.type as string] ?? "Section",
-      done: i < sections.length - 1,
-    })),
-  ];
+function RunCard({ run, editing }: { run: Run; editing: boolean }) {
+  const writing = run.page !== null;
+  const label = run.status
+    ? run.status
+    : writing
+      ? editing
+        ? "Redesigning the page"
+        : "Designing and writing the page"
+      : run.edits > 0
+        ? `Making ${run.edits} ${run.edits === 1 ? "change" : "changes"}`
+        : "Thinking about your site";
   return (
     <m.div
       initial={{ opacity: 0, y: 8, filter: "blur(6px)" }}
@@ -130,32 +123,27 @@ function Progress({ site, reply }: { site: PartialSite | undefined; reply?: stri
       className="rounded-[18px] border border-line bg-surface-2 p-4"
     >
       <p className="flex items-center gap-2 text-[14px] font-medium text-fg">
-        <Sparkles className="size-4 text-haldi" aria-hidden="true" />
-        Building your site
+        {run.status ? (
+          <Wrench className="size-4 text-haldi" aria-hidden="true" />
+        ) : (
+          <Sparkles className="size-4 text-haldi" aria-hidden="true" />
+        )}
+        <span>{label}</span>
+        <Loader2 className="ml-auto size-4 animate-spin text-fg-subtle" aria-hidden="true" />
       </p>
-      <ul className="mt-3 space-y-2">
-        <AnimatePresence initial={false}>
-          {steps.map((step) => (
-            <m.li
-              key={step.key}
-              initial={{ opacity: 0, x: -6 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.35, ease: SOFT }}
-              className="flex items-center gap-2.5 text-[14px] text-fg-muted"
-            >
-              {step.done ? (
-                <span className="grid size-[18px] place-items-center rounded-full bg-mehndi/90 text-bg">
-                  <Check className="size-3" strokeWidth={3} aria-hidden="true" />
-                </span>
-              ) : (
-                <Loader2 className="size-[18px] animate-spin text-fg-subtle" aria-hidden="true" />
-              )}
-              {step.label}
-            </m.li>
-          ))}
-        </AnimatePresence>
-      </ul>
-      {reply ? <p className="mt-3 border-t border-line pt-3 text-[14px] text-fg-muted">{reply}</p> : null}
+      {writing ? (
+        <div className="mt-3">
+          <div className="h-1 overflow-hidden rounded-full bg-white/[0.06]">
+            <m.div
+              className="h-full rounded-full bg-gradient-to-r from-neel to-kesar"
+              animate={{ width: `${Math.min(96, 8 + run.bytes / 400)}%` }}
+              transition={{ duration: 0.6, ease: SOFT }}
+            />
+          </div>
+          <p className="mt-2 text-[12.5px] text-fg-subtle">{(run.bytes / 1000).toFixed(1)} KB written</p>
+        </div>
+      ) : null}
+      {run.reply ? <p className="mt-3 border-t border-line pt-3 text-[14px] text-fg-muted">{run.reply}</p> : null}
     </m.div>
   );
 }
@@ -163,12 +151,16 @@ function Progress({ site, reply }: { site: PartialSite | undefined; reply?: stri
 /* ---------- builder ---------- */
 
 export function Builder({ initial }: { initial: BuilderInitial }) {
-  const [spec, setSpec] = useState<SiteSpec | null>(initial.spec);
+  const [html, setHtml] = useState<string | null>(initial.html);
   const [messages, setMessages] = useState<Message[]>(initial.messages);
   const [input, setInput] = useState("");
   const [device, setDevice] = useState<Device>("phone");
+  const [pane, setPane] = useState<Pane>("preview");
   const [view, setView] = useState<"chat" | "preview">("preview");
-  const [failed, setFailed] = useState<{ message?: string; resume: boolean } | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const [failed, setFailed] = useState<{ text: string; retry: { message?: string; resume: boolean } } | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>(DEFAULT_SUGGESTIONS);
+  const [report, setReport] = useState<PreviewReport | null>(null);
   const [slug, setSlug] = useState(initial.slug);
   const [published, setPublished] = useState(initial.published);
   const [dirty, setDirty] = useState(initial.unpublishedChanges);
@@ -178,97 +170,152 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   const [publishing, startPublish] = useTransition();
   const [billing, setBilling] = useState(initial.billing);
   const [checkout, setCheckout] = useState<CheckoutMode | null>(null);
-  const [suggestions, setSuggestions] = useState<string[]>(DEFAULT_SUGGESTIONS);
-  const input_ = useRef<HTMLTextAreaElement>(null);
   const [notice, setNotice] = useState<{ tone: "good" | "bad" | "wait"; text: string } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [versions, setVersions] = useState<VersionRow[] | null>(null);
+  const [restoring, startRestore] = useTransition();
 
-  const pending = useRef<{ message?: string; resume: boolean } | null>(null);
   const started = useRef(false);
   const chatEnd = useRef<HTMLDivElement>(null);
-  const frame = useRef<HTMLDivElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const codeEnd = useRef<HTMLDivElement>(null);
+  const busy = run !== null;
 
-  const { object, submit, isLoading } = useObject({
-    api: `/api/sites/${initial.id}/generate`,
-    schema: generationSchema,
-    onFinish({ object: result }) {
-      const request = pending.current;
-      pending.current = null;
-      if (!result) {
-        setFailed(request ?? { resume: false });
+  /* ----- talking to the server ----- */
+
+  const go = useCallback(
+    async (request: { message?: string; resume: boolean }) => {
+      setFailed(null);
+      setReport(null);
+      setRun({ reply: "", page: null, edits: 0, status: null, bytes: 0 });
+      let final: FinalResult | null = null;
+      try {
+        const response = await fetch(`/api/sites/${initial.id}/generate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request.resume ? { resume: true } : { message: request.message }),
+        });
+        if (!response.ok || !response.body) {
+          const body = (await response.json().catch(() => null)) as { error?: string } | null;
+          if (response.status === 402) {
+            setRun(null);
+            if (billing.paymentsEnabled) setCheckout({ kind: "credits", reason: body?.error });
+            else setNotice({ tone: "bad", text: body?.error ?? "You're out of credits." });
+            return;
+          }
+          throw new Error(body?.error ?? "The request failed.");
+        }
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let text = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          text += value;
+          const parts = splitStream(text);
+          const parsed = parseOutput(parts.model);
+          setRun({
+            reply: parsed.reply,
+            page: parsed.page,
+            edits: parsed.edits.length,
+            status: parts.status,
+            bytes: parsed.page?.length ?? 0,
+          });
+          if (parts.done) final = JSON.parse(parts.done) as FinalResult;
+        }
+      } catch (error) {
+        final = {
+          ok: false, html: null, versionId: null, reply: "", suggestions: [], repaired: [], issues: [], charged: 0,
+          error: error instanceof Error ? error.message : "The connection dropped.",
+        };
+      }
+
+      setRun(null);
+      void getBillingState().then(setBilling);
+      if (!final || !final.ok) {
+        setFailed({ text: final?.error ?? "The connection dropped before the page finished.", retry: request });
         return;
       }
-      void getBillingState().then(setBilling);
-      setSpec(normalizeSpec(result.site));
-      const next = normalizeSuggestions(result.suggestions);
-      setSuggestions(next.length ? next : DEFAULT_SUGGESTIONS);
-      setMessages((list) => [...list, { role: "assistant", content: result.reply?.trim() || "Done." }]);
-      if (published) setDirty(true);
+      const result = final;
+      if (result.html) setHtml(result.html);
+      setMessages((list) => [...list, { role: "assistant", content: result.reply }]);
+      setSuggestions(result.suggestions.length ? result.suggestions : DEFAULT_SUGGESTIONS);
+      setVersions(null);
+      if (result.versionId && published) setDirty(true);
+      if (result.repaired.length) {
+        setNotice({
+          tone: "good",
+          text: `Checked and fixed ${result.repaired.length === 1 ? "a small problem" : `${result.repaired.length} small problems`} automatically.`,
+        });
+      }
     },
-    onError() {
-      setFailed(pending.current ?? { resume: false });
-      pending.current = null;
-      void getBillingState().then(setBilling);
-    },
-  });
-
-  const streamingSite = object?.site as PartialSite | undefined;
-  const creating = isLoading && spec === null;
-  const displaySpec: PartialSite | null = creating ? (streamingSite ?? null) : spec;
-
-  function run(request: { message?: string; resume: boolean }) {
-    setFailed(null);
-    pending.current = request;
-    submit(request.resume ? { resume: true } : { message: request.message });
-  }
+    [initial.id, billing.paymentsEnabled, published],
+  );
 
   // Build the first version as soon as the page opens.
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    if (initial.spec === null && initial.messages.length > 0) {
-      pending.current = { resume: true };
-      submit({ resume: true });
+    if (initial.html === null && initial.messages.length > 0) {
+      const timer = setTimeout(() => void go({ resume: true }), 0);
+      return () => clearTimeout(timer);
     }
-  }, [initial.spec, initial.messages.length, submit]);
+  }, [initial.html, initial.messages.length, go]);
 
-  // Coming back from PayU: show what happened, then tidy the address bar.
+  // Coming back from PayU.
   useEffect(() => {
     const outcome = initial.payment;
     if (!outcome) return;
     window.history.replaceState(null, "", `/build/${initial.id}`);
     const timer = setTimeout(() => {
-      if (outcome === "paid") {
-        setNotice({ tone: "good", text: "Payment received. Your credits are added." });
-      } else if (outcome === "pending") {
-        setNotice({ tone: "wait", text: "PayU is still confirming your payment. This page updates once it's done; refresh in a minute." });
-      } else {
-        setNotice({ tone: "bad", text: "The payment didn't go through. If money left your account, your bank returns it. You can try again." });
-      }
+      if (outcome === "paid") setNotice({ tone: "good", text: "Payment received. Your credits are added." });
+      else if (outcome === "pending")
+        setNotice({ tone: "wait", text: "PayU is still confirming your payment. Refresh in a minute." });
+      else setNotice({ tone: "bad", text: "The payment didn't go through. If money left your account, your bank returns it." });
     }, 300);
     return () => clearTimeout(timer);
   }, [initial.payment, initial.id]);
 
-  // Keep the newest message in view.
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, isLoading, failed]);
+  }, [messages.length, busy, failed]);
 
-  function hasCredits(action: keyof typeof CREDIT_COST) {
-    if (!billing.creditsEnforced || billing.balance >= CREDIT_COST[action]) return true;
-    if (billing.paymentsEnabled) {
-      setCheckout({ kind: "credits", reason: `You have ${billing.balance} credits left. A change uses ${CREDIT_COST[action]}.` });
-    } else {
-      setNotice({ tone: "bad", text: "You're out of credits, and buying more isn't set up on this server yet." });
+  useEffect(() => {
+    if (pane === "code" && run?.page) codeEnd.current?.scrollIntoView({ block: "end" });
+  }, [pane, run?.page]);
+
+  /* ----- actions ----- */
+
+  function costOf(text: string): keyof typeof CREDIT_COST {
+    if (!html) return "build";
+    return isRedesign(text) ? "redesign" : "edit";
+  }
+
+  function send(preset?: string) {
+    const text = (preset ?? input).trim();
+    if (!text || busy) return;
+    const action = costOf(text);
+    if (billing.creditsEnforced && billing.balance < CREDIT_COST[action]) {
+      if (billing.paymentsEnabled) {
+        setCheckout({
+          kind: "credits",
+          reason: `This uses ${CREDIT_COST[action]} credits and you have ${billing.balance}.`,
+        });
+      } else {
+        setNotice({ tone: "bad", text: "You're out of credits, and buying more isn't set up on this server yet." });
+      }
+      return;
     }
-    return false;
+    setMessages((list) => [...list, { role: "user", content: text }]);
+    setInput("");
+    if (billing.creditsEnforced) setBilling((b) => ({ ...b, balance: Math.max(0, b.balance - CREDIT_COST[action]) }));
+    void go({ message: text, resume: false });
   }
 
   function applySuggestion(text: string) {
     if (text.endsWith("…")) {
-      // The owner finishes the sentence.
       setInput(`${text.slice(0, -1).trimEnd()} `);
       setTimeout(() => {
-        const node = input_.current;
+        const node = textarea.current;
         node?.focus();
         node?.setSelectionRange(node.value.length, node.value.length);
       }, 0);
@@ -277,32 +324,10 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     }
   }
 
-  function send(preset?: string) {
-    const text = (preset ?? input).trim();
-    if (!text || isLoading) return;
-    if (!hasCredits(spec ? "edit" : "build")) return;
-    setMessages((list) => [...list, { role: "user", content: text }]);
-    setInput("");
-    if (billing.creditsEnforced) setBilling((b) => ({ ...b, balance: Math.max(0, b.balance - CREDIT_COST[spec ? "edit" : "build"]) }));
-    run({ message: text, resume: false });
-  }
-
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       send();
-    }
-  }
-
-  // Links inside the preview shouldn't navigate away; in-page links scroll the frame.
-  function onPreviewClick(event: MouseEvent<HTMLDivElement>) {
-    const link = (event.target as HTMLElement).closest("a");
-    if (!link) return;
-    event.preventDefault();
-    const href = link.getAttribute("href") ?? "";
-    if (href.startsWith("#")) {
-      const target = frame.current?.querySelector(href === "#top" ? ".s-root" : href);
-      target?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
@@ -321,10 +346,57 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     });
   }
 
-  const liveUrl = slug && typeof window !== "undefined" ? `${window.location.origin}/s/${slug}` : slug ? `/s/${slug}` : "";
-  const name = spec?.name ?? streamingSite?.name ?? "New site";
+  async function openHistory() {
+    setHistoryOpen((open) => !open);
+    if (!versions) setVersions(await listVersions(initial.id));
+  }
 
-  /* ---------- chat panel ---------- */
+  function restore(versionId: string) {
+    startRestore(async () => {
+      const result = await restoreVersion(initial.id, versionId);
+      if (!result.ok) {
+        setNotice({ tone: "bad", text: result.error });
+        return;
+      }
+      setHtml(result.html);
+      setMessages((list) => [...list, { role: "assistant", content: "Restored an earlier version." }]);
+      setVersions(null);
+      setHistoryOpen(false);
+      if (published) setDirty(true);
+    });
+  }
+
+  async function undo() {
+    const list = versions ?? (await listVersions(initial.id));
+    setVersions(list);
+    if (list[1]) restore(list[1].id);
+    else setNotice({ tone: "wait", text: "There's no earlier version to go back to yet." });
+  }
+
+  const onReport = useCallback((r: PreviewReport) => {
+    setReport(r.errors.length || r.overflow ? r : null);
+  }, []);
+
+  function fixReported() {
+    if (!report) return;
+    const problems = [
+      ...report.errors.map((e) => `Script error in the page: ${e}`),
+      ...(report.overflow ? ["On a 390px-wide phone the page scrolls sideways. Find what's too wide and fix it."] : []),
+    ];
+    send(`Please fix these problems on the page:\n- ${problems.join("\n- ")}`);
+  }
+
+  /* ----- what the preview shows ----- */
+
+  const streamingPage = run?.page ?? null;
+  const previewHtml = streamingPage ?? html;
+  const codeText = streamingPage ?? (html ? html.replace(OUR_STYLE, "<!-- compiled Tailwind CSS -->") : "");
+  const liveUrl = slug && typeof window !== "undefined" ? `${window.location.origin}/s/${slug}` : slug ? `/s/${slug}` : "";
+  const title = (html?.match(/<title>([^<]*)<\/title>/i)?.[1] ?? "New site").split(",")[0].trim() || "New site";
+  const reportCount = report ? report.errors.length + (report.overflow ? 1 : 0) : 0;
+
+  /* ----- chat ----- */
+
   const chat = (
     <section aria-label="Chat" className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-5">
@@ -338,9 +410,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
           >
             <p
               className={`max-w-[88%] whitespace-pre-wrap rounded-[18px] px-4 py-2.5 text-[15px] leading-relaxed ${
-                message.role === "user"
-                  ? "rounded-br-[6px] bg-surface-3 text-fg"
-                  : "rounded-bl-[6px] text-fg-muted"
+                message.role === "user" ? "rounded-br-[6px] bg-surface-3 text-fg" : "rounded-bl-[6px] text-fg-muted"
               }`}
             >
               {message.content}
@@ -348,27 +418,14 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
           </m.div>
         ))}
 
-        {isLoading ? (
-          creating ? (
-            <Progress site={streamingSite} reply={object?.reply} />
-          ) : (
-            <m.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="flex items-center gap-2.5 px-1 text-[14px] text-fg-muted"
-            >
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              {object?.reply ? object.reply : "Making the change…"}
-            </m.div>
-          )
-        ) : null}
+        {run ? <RunCard run={run} editing={html !== null} /> : null}
 
         {failed ? (
           <div role="alert" className="rounded-[16px] border border-destructive/30 bg-destructive/10 p-4 text-[14px] text-fg">
-            Something went wrong while building. Your message is saved.
+            {failed.text}
             <button
               type="button"
-              onClick={() => run(spec === null ? { resume: true } : failed)}
+              onClick={() => void go(html === null ? { resume: true } : failed.retry)}
               className="mt-3 flex items-center gap-1.5 rounded-full bg-fg px-3.5 py-1.5 text-[13.5px] font-semibold text-bg"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
@@ -380,8 +437,18 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
       </div>
 
       <div className="border-t border-line p-3">
-        {!isLoading && spec ? (
+        {!busy && html ? (
           <div className="mb-2.5 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+            {report ? (
+              <button
+                type="button"
+                onClick={fixReported}
+                className="flex shrink-0 items-center gap-1.5 rounded-full border border-haldi/40 bg-haldi/10 px-3 py-1 text-[13px] text-haldi transition-colors hover:bg-haldi/20"
+              >
+                <Wrench className="size-3.5" aria-hidden="true" />
+                Fix {reportCount} preview {reportCount === 1 ? "issue" : "issues"}
+              </button>
+            ) : null}
             {suggestions.map((s) => (
               <button
                 key={s}
@@ -399,28 +466,36 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             Ask for a change
           </label>
           <textarea
-            ref={input_}
+            ref={textarea}
             id="builder-input"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
             rows={2}
             maxLength={2000}
-            disabled={spec === null && isLoading}
-            placeholder={spec ? "Ask for a change, or add details…" : "Building your first version…"}
+            disabled={html === null && busy}
+            placeholder={html ? "Ask for a change, or add details…" : "Designing your first version…"}
             className="block max-h-[10em] min-h-[3em] w-full resize-none bg-transparent px-4 pt-3 text-[15px] leading-[1.5] text-fg outline-none placeholder:text-fg-subtle [field-sizing:content] disabled:opacity-60"
           />
           <div className="flex items-center justify-between px-2.5 pb-2.5">
-            <span className="px-1.5 text-[12.5px] text-fg-subtle">Enter to send</span>
+            <span className="px-1.5 text-[12.5px] text-fg-subtle">
+              {html && input.trim() && billing.creditsEnforced
+                ? `Uses ${CREDIT_COST[costOf(input)]} ${CREDIT_COST[costOf(input)] === 1 ? "credit" : "credits"}`
+                : "Enter to send"}
+            </span>
             <m.button
               type="button"
               onClick={() => send()}
               whileTap={{ scale: 0.9 }}
               aria-label="Send"
-              disabled={isLoading || !input.trim()}
+              disabled={busy || !input.trim()}
               className="grid size-9 place-items-center rounded-full bg-fg text-bg transition-opacity disabled:opacity-30"
             >
-              {isLoading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ArrowUp className="size-4" strokeWidth={2.5} aria-hidden="true" />}
+              {busy ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <ArrowUp className="size-4" strokeWidth={2.5} aria-hidden="true" />
+              )}
             </m.button>
           </div>
         </div>
@@ -428,69 +503,80 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     </section>
   );
 
-  /* ---------- preview ---------- */
+  /* ----- preview ----- */
+
+  const editingWithoutPage = busy && run !== null && run.page === null && html !== null;
+  const phoneFrame = device === "phone" && pane === "preview";
   const preview = (
-    <section aria-label="Preview" className="relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:20px_20px] p-4 sm:p-6">
-      <m.div
-        layout
-        transition={{ type: "spring", stiffness: 220, damping: 32 }}
-        style={{ borderRadius: device === "phone" ? 46 : 16 }}
-        className={`relative flex min-h-0 flex-col overflow-hidden bg-[#05060a] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] ring-1 ring-white/10 ${
-          device === "phone" ? "h-full max-h-[860px] w-[min(100%,400px)] p-[10px]" : "h-full w-full"
-        }`}
-      >
-        {device === "desktop" ? (
-          <div className="flex h-10 shrink-0 items-center gap-3 border-b border-white/10 bg-surface-1 px-4">
-            <span className="flex gap-1.5" aria-hidden="true">
-              <span className="size-2.5 rounded-full bg-white/15" />
-              <span className="size-2.5 rounded-full bg-white/15" />
-              <span className="size-2.5 rounded-full bg-white/15" />
-            </span>
-            <span className="mx-auto truncate rounded-full bg-bg/60 px-4 py-1 text-[12.5px] text-fg-subtle">
-              {slug ? `opendes / s / ${slug}` : "Preview"}
-            </span>
-          </div>
-        ) : null}
-        <div
-          ref={frame}
-          onClickCapture={onPreviewClick}
-          className={`relative min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white ${device === "phone" ? "rounded-[36px] [scrollbar-width:none]" : ""}`}
+    <section
+      aria-label="Preview"
+      className="relative flex min-h-0 flex-1 flex-col items-stretch overflow-hidden bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:20px_20px] p-4 sm:p-6"
+    >
+      <div className="flex min-h-0 flex-1 justify-center">
+        <m.div
+          layout
+          transition={{ type: "spring", stiffness: 220, damping: 32 }}
+          style={{ borderRadius: phoneFrame ? 46 : 16 }}
+          className={`relative flex min-h-0 flex-col overflow-hidden bg-[#05060a] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] ring-1 ring-white/10 ${
+            phoneFrame ? "h-full max-h-[860px] w-[min(100%,400px)] p-[10px]" : "h-full w-full"
+          }`}
         >
-          {displaySpec ? (
-            <SiteRenderer spec={displaySpec} mode="preview" streaming={creating} />
-          ) : (
-            <div className="grid h-full place-items-center bg-surface-1 text-[14px] text-fg-subtle">
-              <span className="flex items-center gap-2">
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                Starting…
+          {!phoneFrame ? (
+            <div className="flex h-10 shrink-0 items-center gap-3 border-b border-white/10 bg-surface-1 px-4">
+              <span className="flex gap-1.5" aria-hidden="true">
+                <span className="size-2.5 rounded-full bg-white/15" />
+                <span className="size-2.5 rounded-full bg-white/15" />
+                <span className="size-2.5 rounded-full bg-white/15" />
+              </span>
+              <span className="mx-auto truncate rounded-full bg-bg/60 px-4 py-1 text-[12.5px] text-fg-subtle">
+                {pane === "code" ? "index.html" : slug ? `opendes / s / ${slug}` : "Preview"}
               </span>
             </div>
-          )}
-        </div>
-
-        {/* Edits: keep the current site visible with a soft working shimmer. */}
-        <AnimatePresence>
-          {isLoading && !creating ? (
-            <m.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.4 }}
-              className="pointer-events-none absolute inset-0 overflow-hidden"
-              style={{ borderRadius: device === "phone" ? 46 : 16 }}
-            >
-              <div className="absolute inset-0 bg-black/10 backdrop-blur-[1.5px]" />
-              <div className="builder-sweep absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
-            </m.div>
           ) : null}
-        </AnimatePresence>
-      </m.div>
+
+          <div className={`relative min-h-0 flex-1 overflow-hidden ${phoneFrame ? "rounded-[36px]" : ""}`}>
+            {pane === "code" ? (
+              <div className="h-full overflow-auto bg-[#0b0c12] p-4">
+                <pre className="whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.55] text-[#c9cbe0]">
+                  {codeText || "The page's HTML shows here once it's written."}
+                </pre>
+                <div ref={codeEnd} />
+              </div>
+            ) : previewHtml ? (
+              <PreviewFrame html={previewHtml} streaming={streamingPage !== null} onReport={onReport} />
+            ) : (
+              <div className="grid h-full place-items-center bg-surface-1 text-[14px] text-fg-subtle">
+                <span className="flex items-center gap-2">
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  {busy ? "Planning the design…" : "Starting…"}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Small edits: keep the page visible with a soft working sweep. */}
+          <AnimatePresence>
+            {editingWithoutPage && pane === "preview" ? (
+              <m.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.4 }}
+                className="pointer-events-none absolute inset-0 overflow-hidden"
+                style={{ borderRadius: phoneFrame ? 46 : 16 }}
+              >
+                <div className="absolute inset-0 bg-black/10 backdrop-blur-[1.5px]" />
+                <div className="builder-sweep absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+              </m.div>
+            ) : null}
+          </AnimatePresence>
+        </m.div>
+      </div>
     </section>
   );
 
   return (
     <div className="flex h-[100svh] flex-col bg-bg text-fg">
-      {/* Top bar */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link
@@ -501,7 +587,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             <ArrowLeft className="size-[18px]" aria-hidden="true" />
           </Link>
           <LogoMark className="size-6 shrink-0" />
-          <span className="truncate text-[15px] font-semibold">{name}</span>
+          <span className="truncate text-[15px] font-semibold">{title}</span>
           <span
             className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[12px] font-medium sm:inline ${
               published && !dirty ? "bg-mehndi/15 text-mehndi" : "bg-white/[0.06] text-fg-subtle"
@@ -516,16 +602,27 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
           ) : null}
         </div>
 
-        <div className="hidden lg:block">
+        <div className="hidden items-center gap-2 lg:flex">
           <Segmented
-            id="device"
-            value={device}
-            onChange={setDevice}
+            id="pane"
+            value={pane}
+            onChange={setPane}
             options={[
-              { value: "phone", label: "Phone", icon: Smartphone },
-              { value: "desktop", label: "Desktop", icon: Monitor },
+              { value: "preview", label: "Preview", icon: Eye },
+              { value: "code", label: "Code", icon: Code2 },
             ]}
           />
+          {pane === "preview" ? (
+            <Segmented
+              id="device"
+              value={device}
+              onChange={setDevice}
+              options={[
+                { value: "phone", label: "Phone", icon: Smartphone },
+                { value: "desktop", label: "Desktop", icon: Monitor },
+              ]}
+            />
+          ) : null}
         </div>
 
         <div className="relative flex shrink-0 items-center gap-2">
@@ -544,13 +641,37 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             <button
               type="button"
               onClick={() => billing.paymentsEnabled && setCheckout({ kind: "credits" })}
-              title={`${billing.balance} credits left. A change uses ${CREDIT_COST.edit}, a new site ${CREDIT_COST.build}.`}
+              title={`${billing.balance} credits left. A change uses ${CREDIT_COST.edit}, a redesign ${CREDIT_COST.redesign}, a new site ${CREDIT_COST.build}.`}
               className="hidden items-center gap-1.5 rounded-full bg-white/[0.05] px-3 py-1.5 text-[13.5px] text-fg-muted ring-1 ring-line transition-colors hover:text-fg sm:flex"
             >
               <Coins className="size-4 text-haldi" aria-hidden="true" />
               {billing.balance}
               <span className="sr-only">credits left. Get more credits.</span>
             </button>
+          ) : null}
+          {html ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void undo()}
+                disabled={busy || restoring}
+                title="Undo the last change"
+                aria-label="Undo the last change"
+                className="hidden size-9 place-items-center rounded-full text-fg-muted transition-colors hover:bg-white/[0.06] hover:text-fg disabled:opacity-40 sm:grid"
+              >
+                <Undo2 className="size-[18px]" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void openHistory()}
+                aria-expanded={historyOpen}
+                title="Version history"
+                aria-label="Version history"
+                className="hidden size-9 place-items-center rounded-full text-fg-muted transition-colors hover:bg-white/[0.06] hover:text-fg sm:grid"
+              >
+                <History className="size-[18px]" aria-hidden="true" />
+              </button>
+            </>
           ) : null}
           {published && slug ? (
             <a
@@ -567,16 +688,58 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             type="button"
             whileTap={{ scale: 0.96 }}
             onClick={publish}
-            disabled={!spec || isLoading || publishing || (published && !dirty)}
+            disabled={!html || busy || publishing || (published && !dirty)}
             className="flex items-center gap-1.5 rounded-full bg-fg px-4 py-2 text-[14px] font-semibold text-bg transition-opacity disabled:opacity-40"
           >
             {publishing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-            {published
-              ? dirty
-                ? "Publish changes"
-                : "Published"
-              : "Publish"}
+            {published ? (dirty ? "Publish changes" : "Published") : "Publish"}
           </m.button>
+
+          <AnimatePresence>
+            {historyOpen ? (
+              <m.div
+                role="dialog"
+                aria-label="Version history"
+                initial={{ opacity: 0, y: -8, scale: 0.97, filter: "blur(6px)" }}
+                animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+                exit={{ opacity: 0, y: -6, scale: 0.98, filter: "blur(4px)" }}
+                transition={{ duration: 0.3, ease: SOFT }}
+                className="absolute right-0 top-12 z-50 w-[min(92vw,340px)] rounded-[20px] border border-line-strong bg-surface-1/95 p-2 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.8)] backdrop-blur-2xl"
+              >
+                <p className="px-3 pb-1 pt-2 text-[13px] font-medium text-fg-subtle">Versions, newest first</p>
+                {!versions ? (
+                  <p className="flex items-center gap-2 px-3 py-3 text-[14px] text-fg-muted">
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Loading
+                  </p>
+                ) : (
+                  <ul className="max-h-[50vh] overflow-y-auto">
+                    {versions.map((v, i) => (
+                      <li key={v.id} className="flex items-center gap-3 rounded-[12px] px-3 py-2.5 hover:bg-white/[0.04]">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[14px] text-fg">{v.note || "Version"}</p>
+                          <p className="text-[12px] text-fg-subtle">
+                            {new Date(v.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                          </p>
+                        </div>
+                        {i === 0 ? (
+                          <span className="text-[12px] text-fg-subtle">Current</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => restore(v.id)}
+                            disabled={restoring || busy}
+                            className="rounded-full border border-line-strong px-2.5 py-1 text-[12.5px] text-fg transition-colors hover:bg-surface-3 disabled:opacity-40"
+                          >
+                            Restore
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </m.div>
+            ) : null}
+          </AnimatePresence>
 
           <AnimatePresence>
             {shareOpen && slug ? (
@@ -615,7 +778,12 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
                   <button type="button" onClick={() => setShareOpen(false)} className="rounded-full px-3.5 py-2 text-[14px] text-fg-muted hover:text-fg">
                     Close
                   </button>
-                  <a href={`/s/${slug}`} target="_blank" rel="noopener" className="flex items-center gap-1.5 rounded-full bg-fg px-4 py-2 text-[14px] font-semibold text-bg">
+                  <a
+                    href={`/s/${slug}`}
+                    target="_blank"
+                    rel="noopener"
+                    className="flex items-center gap-1.5 rounded-full bg-fg px-4 py-2 text-[14px] font-semibold text-bg"
+                  >
                     Open site
                     <ExternalLink className="size-3.5" aria-hidden="true" />
                   </a>

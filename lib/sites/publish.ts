@@ -23,14 +23,14 @@ export async function publishDraft(siteId: string): Promise<{ ok: true; slug: st
   const store = sites();
   const site = await store.getSite(siteId);
   if (!site) return { ok: false, error: "Site not found." };
-  if (!site.spec) return { ok: false, error: "Build the site before publishing." };
+  if (!site.html) return { ok: false, error: "Build the site before publishing." };
 
-  let slug = site.slug ?? slugify(site.spec.name);
+  let slug = site.slug ?? slugify(site.name || "site");
   if (!site.slug) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const holder = await store.slugOwner(slug);
       if (!holder || holder === siteId) break;
-      slug = `${slugify(site.spec.name).slice(0, 34)}-${nanoid(5).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
+      slug = `${slugify(site.name || "site").slice(0, 34)}-${nanoid(5).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
     }
   }
   await store.publish(siteId, slug);

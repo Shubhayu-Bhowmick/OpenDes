@@ -15,4 +15,4 @@ The owner will judge the first draft in seconds. A specific, confident draft win
 - Claims about the owner's process or quality beyond what they said. "Really good Mysore pak" from the owner can become "Mysore pak people come back for"; it cannot become "award-winning" or "made by our third-generation halwai".
 - Placeholder text: no "XXXXX", "Your address here", "Lorem ipsum", "[Business name]".
 
-Without a phone number, buttons use the `contact` action and the contact section stays short; ask for the number in `reply`.
+Without a phone number, buttons scroll to the contact section, which stays short; ask for the number in `<reply>`.
