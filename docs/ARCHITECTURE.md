@@ -89,7 +89,7 @@ Known gaps: no sign-in (cookie ownership only), no rate limiting on generation, 
 
 All prices and credit costs live in `lib/billing/plans.ts`; change them there only.
 
-We charge for two things: **credits** (AI work) and **hosting on the owner's own domain**. Publishing on an OpenDes address is free.
+We charge only for what costs us money: **credits** for AI work. Building, publishing and hosting are free, on an OpenDes address or on a domain the owner already has. Custom domains cost us nothing on Vercel Pro (unlimited domains per project, SSL issued automatically); the owner buys the domain from any registrar and points it at us.
 
 | What | Price |
 |---|---|
@@ -98,7 +98,7 @@ We charge for two things: **credits** (AI work) and **hosting on the owner's own
 | A change by chat | 1 credit |
 | 100 credits | ₹149 |
 | 300 credits | ₹399 |
-| Own domain hosting | ₹799 a year (planned, not built) |
+| Connecting your own domain | Free (planned, not built) |
 
 Our cost: about ₹5 per new site (Sonnet 5.5) and under ₹0.50 per change (Haiku 5.5), plus PayU's fee (about 2% + 18% GST on the fee). Hosting a site on our address costs close to nothing (one cached page in our app).
 
@@ -109,8 +109,6 @@ Our cost: about ₹5 per new site (Sonnet 5.5) and under ₹0.50 per change (Hai
 2. The browser posts it to PayU (`test.payu.in` or `secure.payu.in`).
 3. PayU posts back to `/api/payments/payu/return` (browser) and to `/api/webhooks/payu` (server to server, set in the PayU dashboard). Both check the reverse hash, then call PayU `verify_payment` and compare the amount. Only then is the order marked paid.
 4. Fulfilment is idempotent: the first call that flips the order to paid grants the credits (ref `order:<txnid>`).
-
-Order kind `domain` is reserved for own-domain hosting.
 
 To go live: set `PAYU_MERCHANT_KEY`, `PAYU_MERCHANT_SALT`, `PAYU_ENV=production`, and add `https://<your domain>/api/webhooks/payu` as the webhook URL for successful and failed payments in the PayU dashboard. Test first with PayU's test key and salt and `PAYU_ENV=test`.
 

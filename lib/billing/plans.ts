@@ -8,8 +8,9 @@
   So 1 credit is sold at about ₹1.50, which covers AI cost, PayU's fee
   and abuse, and leaves margin.
 
-  What we charge for: credits (AI work) and hosting on the owner's own
-  domain. Publishing on an OpenDes address is free.
+  We charge only for what costs us money: AI work, as credits.
+  Publishing is free, on an OpenDes address or on a domain the owner
+  already has (custom domains and their SSL cost us nothing on Vercel Pro).
 */
 
 export const CREDIT_COST = {
@@ -29,11 +30,6 @@ export const CREDIT_PACKS = [
 
 export type PackId = (typeof CREDIT_PACKS)[number]["id"];
 
-/**
- * Hosting on the owner's own domain, per year. Planned, not built yet.
- * Publishing on an OpenDes address is free.
- */
-export const DOMAIN_PER_YEAR_PAISE = 79900;
 
 export function rupees(paise: number) {
   const value = paise / 100;

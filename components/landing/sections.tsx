@@ -10,7 +10,7 @@ import { Subah } from "@/components/ambient/subah";
 import { Wordmark } from "@/components/brand/logo";
 import { ExampleCard } from "@/components/examples/example-card";
 import { EXAMPLES } from "@/components/examples/data";
-import { CREDIT_COST, CREDIT_PACKS, DOMAIN_PER_YEAR_PAISE, WELCOME_CREDITS, rupees } from "@/lib/billing/plans";
+import { CREDIT_COST, CREDIT_PACKS, WELCOME_CREDITS, rupees } from "@/lib/billing/plans";
 import { Faq } from "./faq";
 import { StartButton } from "./start-button";
 
@@ -144,7 +144,7 @@ const RATES = [
   ["Publish on an OpenDes address", "hosting included, for as long as you keep the site", "Free"],
   [CREDIT_PACKS[0].name, `a change uses ${CREDIT_COST.edit} credit, a new site ${CREDIT_COST.build}`, rupees(CREDIT_PACKS[0].amountPaise)],
   [CREDIT_PACKS[1].name, "for bigger rewrites or several sites", rupees(CREDIT_PACKS[1].amountPaise)],
-  ["Your own domain, .in or .com", "per year, coming soon", rupees(DOMAIN_PER_YEAR_PAISE)],
+  ["Use your own domain, .in or .com", "connect a domain you already own, coming soon", "Free"],
 ] as const;
 
 export function Rates() {
@@ -155,7 +155,7 @@ export function Rates() {
           <Heading
             id="rates-title"
             title="Simple rates, in rupees."
-            lead="Build and publish for free. Pay for more changes, or yearly to use your own domain."
+            lead="Building, publishing and hosting are free, on our address or your own domain. You only pay for more changes by chat."
           />
         </div>
         <div className="lg:col-span-7">
