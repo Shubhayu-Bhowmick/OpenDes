@@ -15,9 +15,12 @@
     </edits>
     <suggestions>["...", "..."]</suggestions>
 
-  After the model, the server appends control records separated by \u001e:
-    \u001eSTATUS <text>        a phase the builder can show ("Checking the page")
-    \u001eDONE <json>          the final result (see FinalResult)
+  Around the model's text the server adds control records, each wrapped in
+  \u001e on both sides so they can come before, between or after it:
+    \u001ePLANNING\u001e           art direction has started
+    \u001ePLAN <json>\u001e        the chosen direction (see PlanSummary)
+    \u001eSTATUS <text>\u001e      a phase the builder can show ("Checking the page")
+    \u001eDONE <json>\u001e        the final result (see FinalResult)
 */
 
 export const RS = "\u001e";
@@ -78,17 +81,50 @@ export function parseOutput(text: string): ParsedOutput {
   };
 }
 
-/** Splits the response into model text and the server's control records. */
-export function splitStream(text: string): { model: string; status: string | null; done: string | null } {
+/** A control record, ready to send. */
+export const record = (type: string, payload = "") => `${RS}${payload ? `${type} ${payload}` : type}${RS}`;
+
+export type StreamParts = {
+  model: string;
+  planning: boolean;
+  plan: string | null;
+  status: string | null;
+  done: string | null;
+};
+
+/** Splits the response into the model's text and the server's control records. */
+export function splitStream(text: string): StreamParts {
   const parts = text.split(RS);
+  // Even parts are model text, odd parts are records. With an even number
+  // of parts the last record is still arriving, so leave it out.
+  const complete = parts.length % 2 === 1 ? parts : parts.slice(0, -1);
+  let model = "";
+  let planning = false;
+  let plan: string | null = null;
   let status: string | null = null;
   let done: string | null = null;
-  for (const part of parts.slice(1)) {
-    if (part.startsWith("STATUS ")) status = part.slice(7).trim();
-    if (part.startsWith("DONE ")) done = part.slice(5);
-  }
-  return { model: parts[0], status, done };
+  complete.forEach((part, i) => {
+    if (i % 2 === 0) {
+      model += part;
+      return;
+    }
+    if (part === "PLANNING") planning = true;
+    else if (part.startsWith("PLAN ")) plan = part.slice(5);
+    else if (part.startsWith("STATUS ")) status = part.slice(7).trim();
+    else if (part.startsWith("DONE ")) done = part.slice(5);
+  });
+  return { model, planning, plan, status, done };
 }
+
+/** What the builder shows about the art direction. */
+export type PlanSummary = {
+  name: string;
+  idea: string;
+  world: string;
+  palette: string[];
+  display: string;
+  alternates: { name: string; idea: string }[];
+};
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -133,4 +169,6 @@ export type FinalResult = {
   issues: string[];
   error?: string;
   charged: number;
+  /** Directions the designer considered but didn't build, to offer next. */
+  alternates?: { name: string; idea: string }[];
 };

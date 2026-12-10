@@ -17,6 +17,16 @@ type Element = DefaultTreeAdapterMap["element"];
 type ParentNode = DefaultTreeAdapterMap["parentNode"];
 
 const MAX_BYTES = 200_000;
+
+// The only outside files a page may load (see skills/design/build.md).
+const ALLOWED_SCRIPTS = new Set([
+  "https://cdn.jsdelivr.net/npm/motion@15.0.2/dist/motion.js",
+  "https://cdn.jsdelivr.net/npm/lenis@1.3.30/dist/lenis.min.js",
+  "https://cdn.jsdelivr.net/npm/iconify-icon@3.0.5/dist/iconify-icon.min.js",
+]);
+const ALLOWED_STYLESHEET = /^https:\/\/(fonts\.googleapis\.com\/css2?\?|api\.fontshare\.com\/v2\/css\?|cdn\.jsdelivr\.net\/npm\/lenis@1\.3\.30\/dist\/lenis\.css$)/;
+const FONT_SOURCE = /fonts\.googleapis\.com|api\.fontshare\.com/;
+const GENERIC_FONTS = /\b(Inter|Roboto|Arial|Helvetica|Open Sans|Lato|Poppins|Montserrat)\b/;
 const REMOVE_TAGS = new Set(["iframe", "object", "embed", "base", "frame", "frameset", "applet"]);
 const PLACEHOLDER = /lorem ipsum|\[(?:your|business|insert|add|company|name|phone)[^\]]{0,30}\]|\bX{4,}\b|placeholder text|example\.com/i;
 
@@ -55,10 +65,14 @@ export function checkPage(html: string, brief: Brief | null): CheckResult {
   const text: string[] = [];
   const phonesUsed = new Set<string>();
   const outsideImages = new Set<string>();
+  const fontLinks: string[] = [];
+  const classes: { tag: string; cls: string; el: Element }[] = [];
+  let styleText = "";
 
   walk(doc as unknown as Node, (node, parent) => {
     if (node.nodeName === "#text") {
       const value = (node as DefaultTreeAdapterMap["textNode"]).value;
+      if (parent && isElement(parent as Node) && (parent as Element).tagName === "style") styleText += value;
       if (parent && isElement(parent as Node) && ["script", "style"].includes((parent as Element).tagName)) return;
       text.push(value);
       return;
@@ -72,10 +86,27 @@ export function checkPage(html: string, brief: Brief | null): CheckResult {
       return;
     }
     if (tag === "script" && attr(node, "src")) {
-      removed.push(`outside script ${attr(node, "src")}`);
-      remove(node, parent);
-      return;
+      const src = (attr(node, "src") ?? "").trim();
+      if (!ALLOWED_SCRIPTS.has(src)) {
+        removed.push(`outside script ${src}`);
+        issues.push(`The script ${src.slice(0, 80)} isn't allowed and was removed. Use only the scripts listed in the build rules, or plain inline JavaScript.`);
+        remove(node, parent);
+        return;
+      }
     }
+    if (tag === "link" && /stylesheet/i.test(attr(node, "rel") ?? "")) {
+      const href = (attr(node, "href") ?? "").trim();
+      if (!ALLOWED_STYLESHEET.test(href)) {
+        removed.push(`outside stylesheet ${href}`);
+        remove(node, parent);
+        return;
+      }
+      if (FONT_SOURCE.test(href)) {
+        fontLinks.push(decodeURIComponent(href));
+      }
+    }
+    const cls = attr(node, "class");
+    if (cls) classes.push({ tag, cls, el: node });
     if (tag === "meta" && /refresh/i.test(attr(node, "http-equiv") ?? "")) {
       removed.push("meta refresh");
       remove(node, parent);
@@ -136,5 +167,79 @@ export function checkPage(html: string, brief: Brief | null): CheckResult {
     issues.push(`Don't load images from other sites (${[...outsideImages][0]}). Draw with inline SVG, CSS gradients or shapes instead.`);
   }
 
+  issues.push(...designIssues({ fontLinks, classes, styleText, visible, brief }));
+
   return { html: serialize(doc), issues, removed };
+}
+
+
+/*
+  The tells of a generated site (see skills/design/craft.md), found by
+  plain code. Each comes with the fix, for the one free repair pass. The
+  owner's own wishes (brief.style) switch the matching check off.
+*/
+function designIssues({
+  fontLinks,
+  classes,
+  styleText,
+  visible,
+  brief,
+}: {
+  fontLinks: string[];
+  classes: { tag: string; cls: string; el: Element }[];
+  styleText: string;
+  visible: string;
+  brief: Brief | null;
+}): string[] {
+  const issues: string[] = [];
+  const wishes = (brief?.style ?? []).join(" ").toLowerCase();
+  const allClasses = classes.map((c) => c.cls).join(" ");
+
+  if (fontLinks.length === 0) {
+    issues.push("No display font is loaded, so the page falls back to the system font. Load the direction's fonts from Google Fonts or Fontshare and use them.");
+  } else if (fontLinks.every((href) => GENERIC_FONTS.test(href)) && !GENERIC_FONTS.test(wishes)) {
+    issues.push("The only fonts loaded are generic (Inter, Roboto, Poppins and the like). Use a display face with character from the allowed fonts.");
+  }
+
+  if (/\bbg-clip-text\b/.test(allClasses) && /\btext-transparent\b/.test(allClasses) && !/gradient/.test(wishes)) {
+    issues.push("Remove the gradient text (bg-clip-text with text-transparent). Give emphasis with size or weight in a solid colour from the palette.");
+  }
+  if (/\b(?:from|via|to)-(?:purple|violet|indigo|fuchsia)-\d/.test(allClasses) && !/purple|violet|indigo/.test(wishes)) {
+    issues.push("Replace the purple or indigo gradient with colours from the site's own palette.");
+  }
+
+  // Eyebrows: a small tracked-out uppercase label right before a heading.
+  let eyebrows = 0;
+  for (const { el, cls } of classes) {
+    if (!/\buppercase\b/.test(cls) || !/\btracking-(?:wide|wider|widest|\[)/.test(cls) || !/\btext-(?:xs|sm|\[1[0-4]px\])/.test(cls)) continue;
+    const parent = el.parentNode as ParentNode | null;
+    if (!parent) continue;
+    const siblings = parent.childNodes.filter(isElement);
+    const next = siblings[siblings.indexOf(el) + 1];
+    if (next && /^h[1-3]$/.test(next.tagName)) eyebrows++;
+  }
+  if (eyebrows >= 2) {
+    issues.push(`Remove the small uppercase labels above ${eyebrows} headings (eyebrows). Let each heading carry its section.`);
+  }
+
+  const sideBars = (allClasses.match(/\bborder-l-(?:2|4|8|\[\d+px\])\b/g) ?? []).length;
+  if (sideBars >= 2) {
+    issues.push("Remove the coloured bars down the left side of cards (border-l-*). Use a full border, a tint, or nothing.");
+  }
+
+  const emoji = visible.match(/\p{Extended_Pictographic}/gu) ?? [];
+  if (emoji.length >= 2 && !/emoji/.test(wishes)) {
+    issues.push("Replace the emoji used as icons with <iconify-icon> icons from one set, or inline SVG.");
+  }
+
+  const hidden = classes.filter((c) => /(?:^|\s)opacity-0(?:\s|$)/.test(c.cls)).length;
+  if (hidden >= 3) {
+    issues.push("Several elements start with opacity-0 and depend on a script to appear. Make content visible in the markup and set animation start states from the script (or use CSS keyframes) so a slow script never leaves blank space.");
+  }
+
+  if (/@apply|@theme|@tailwind/.test(styleText)) {
+    issues.push("The <style> uses Tailwind directives (@apply, @theme or @tailwind), which don't work here. Write plain CSS or use classes.");
+  }
+
+  return issues;
 }

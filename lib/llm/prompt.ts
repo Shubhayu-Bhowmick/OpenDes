@@ -16,6 +16,8 @@ import type { Brief } from "@/lib/spec/schema";
 
 const SKILL_FILES = [
   "design/craft.md",
+  "design/motion.md",
+  "design/fonts.md",
   "design/build.md",
   "rules/facts.md",
   "rules/memory.md",
@@ -69,19 +71,23 @@ function chat(history: { role: "user" | "assistant"; content: string }[]) {
   );
 }
 
-const LANGUAGE: Record<string, string> = {
+export const LANGUAGE: Record<string, string> = {
   en: "English",
   hi: "Hindi in Devanagari script",
   both: "Hindi headings in Devanagari with English body text and buttons",
 };
 
-export function createPrompt(message: string, language: string, playbook: string) {
+const NO_DIRECTION =
+  "No art direction was set. Before writing, decide privately: the rut this category always ships (stay out of it), a concrete world from the business's own visual culture, one signature idea, a 4 to 6 colour palette from that world, a display and text face from the allowed fonts, the composition and the one motion moment. Then build to that.";
+
+export function createPrompt(message: string, language: string, playbook: string, direction: string | null = null) {
   return [
     "A new owner wants a website. Their first message:",
     fence("owner_message", message),
     `Language for the site: ${LANGUAGE[language] ?? LANGUAGE.en}.`,
     playbook ? fence("playbook", playbook) : "",
-    "Fill the brief from their message. Then design and build the complete first version as a full <page>: specific to this business, with one bold idea, ready to publish. In <reply>, say what you made in one sentence, mention any working name or typical items you assumed, and ask for the one or two details that would improve it most.",
+    direction ? fence("direction", direction) : NO_DIRECTION,
+    "Fill the brief from their message. Then build the complete first version as a full <page>, committing fully to the direction: its world, palette, type, signature idea, composition and motion. Ready to publish. In <reply>, say in one sentence what you made and the idea behind the look, mention any working name or typical items you assumed, and ask for the one or two details that would improve it most.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -94,6 +100,7 @@ export function editPrompt({
   message,
   playbook,
   redesign,
+  direction = null,
 }: {
   brief: Brief | null;
   page: string;
@@ -101,6 +108,7 @@ export function editPrompt({
   message: string;
   playbook: string;
   redesign: boolean;
+  direction?: string | null;
 }) {
   return [
     "Business brief (your memory from earlier turns):",
@@ -112,8 +120,9 @@ export function editPrompt({
     "The owner's new message:",
     fence("owner_message", message),
     playbook ? fence("playbook", playbook) : "",
+    redesign && direction ? fence("direction", direction) : "",
     redesign
-      ? "The owner wants a different look. Update the brief's style, then write the full <page> again with a fresh design direction and every fact, item and price kept."
+      ? `The owner wants a different look. Update the brief's style, then write the full <page> again${direction ? ", committing fully to the new direction above" : " with a fresh direction (" + NO_DIRECTION + ")"}. Keep every fact, item, price and contact detail.`
       : "Update the brief with anything new, then make the change with small <edits> copied exactly from the current page. Keep everything else as it is.",
   ]
     .filter(Boolean)

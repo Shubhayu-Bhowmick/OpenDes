@@ -2,8 +2,8 @@
 
 Visitors want: what you do in one line, who it's for, real proof, how to start.
 
-- Design direction: modern and confident. Pick a point of view: editorial (big serif, lots of white), technical (grid, mono details used with purpose), or high-energy (dark with one vivid accent). Gyms and fitness: bold, kinetic, high contrast.
-- Bold idea options: an oversized statement headline, an interactive-feeling hero made with CSS and SVG, a process timeline, a marquee of services.
+- The rut (what every template ships; not a direction): Startups and agencies: dark mode, purple gradient glow, centred headline, logo strip, three feature cards, a dashboard screenshot.
+- Material to mine for directions: the product's own interface language; mission-control and launch HUDs; sticker sheets and mascots; big type posters; magazine covers; the founders' own references and culture; the industry's instruments and diagrams.
 - First screen: the outcome they deliver ("Your MVP, shipped in six weeks") and "Book a call", "Email us" or "Join the waitlist".
 - Then services or features, how working together goes, plans if given, questions, contact.
 - Never invent client logos, metrics, funding or testimonials.

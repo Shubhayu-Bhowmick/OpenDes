@@ -6,11 +6,12 @@ import { demoOutput, trickle } from "@/lib/llm/demo";
 import { isRedesign } from "@/lib/llm/intent";
 import { modelFor } from "@/lib/llm/models";
 import { loadPlaybook, pickPlaybook } from "@/lib/llm/playbooks";
-import { createPrompt, editPrompt, repairPrompt, systemPrompt } from "@/lib/llm/prompt";
+import { createPrompt, editPrompt, LANGUAGE, repairPrompt, systemPrompt } from "@/lib/llm/prompt";
 import { readOwnerId } from "@/lib/owner";
 import { checkPage } from "@/lib/site/check";
 import { finalizeHtml, stripCompiledCss } from "@/lib/site/finalize";
-import { applyEdits, parseOutput, RS, type FinalResult } from "@/lib/site/protocol";
+import { directionBrief, newLenses, parsePlan, planPrompt, planSystemPrompt, type Plan } from "@/lib/llm/direction";
+import { applyEdits, parseOutput, record, RS, type FinalResult, type PlanSummary } from "@/lib/site/protocol";
 import { normalizeBrief, normalizeSuggestions } from "@/lib/spec/normalize";
 import { sites, type Site } from "@/lib/store/sites";
 
@@ -128,16 +129,34 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
     }
   };
 
+  let alternates: { name: string; idea: string }[] = [];
   const work = (async () => {
     let text = "";
     let result: FinalResult;
     try {
       if (!writer) {
+        if (!editing) {
+          send(record("PLANNING"));
+          await new Promise((r) => setTimeout(r, 900));
+          const demoPlan: PlanSummary = {
+            name: "Demo direction",
+            idea: "Demo mode shows a sample page. Add an API key to get real art direction.",
+            world: "A sample",
+            palette: ["#0f172a", "#f8fafc", "#f59e0b"],
+            display: "Clash Display",
+            alternates: [],
+          };
+          send(record("PLAN", JSON.stringify(demoPlan)));
+        }
         text = editing
           ? "<reply>Demo mode can't change pages. Add ANTHROPIC_API_KEY to .env.local and ask again.</reply>"
           : demoOutput(message);
         for await (const piece of trickle(text)) send(piece);
       } else {
+        const plan =
+          action === "edit" ? null : await makePlan({ site, message, playbook, currentPage: editing ? currentPage : null, send });
+        const direction = plan ? directionBrief(plan) : null;
+        alternates = plan ? plan.directions.filter((_, i) => i !== plan.chosen).map((d) => ({ name: d.name, idea: d.idea })) : [];
         const started = Date.now();
         let streamError: unknown = null;
         const limits = action === "edit" ? TIMEOUT.edit : TIMEOUT.page;
@@ -166,8 +185,9 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
                 message,
                 playbook,
                 redesign: action === "redesign",
+                direction,
               })
-            : createPrompt(message, site.language, playbook),
+            : createPrompt(message, site.language, playbook, direction),
           maxOutputTokens: action === "edit" ? 8000 : 24000,
         });
         let nextLog = 0;
@@ -176,7 +196,7 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
           idle = stopAfter(limits.stall, `The AI stopped writing for ${limits.stall / 1000} seconds.`);
           if (!text) console.info(`generate: first token after ${((Date.now() - started) / 1000).toFixed(1)}s`);
           text += delta;
-          send(delta);
+          send(delta.replaceAll(RS, ""));
           if (text.length >= nextLog) {
             if (nextLog) console.info(`generate: ${(text.length / 1000).toFixed(0)} KB after ${((Date.now() - started) / 1000).toFixed(0)}s`);
             nextLog += 10_000;
@@ -199,6 +219,7 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
       }
 
       result = await finishTurn({ site, text, currentPage, message, charged, fixer, send });
+      if (result.ok && alternates.length) result = { ...result, alternates };
       if (!result.ok && charged > 0) await refundCredits(owner, charged, `refund:${id}:${nanoid(8)}`);
     } catch (error) {
       const why = error instanceof TurnError ? error.message : reason(error);
@@ -209,7 +230,7 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
         error: `${why} Your credits are back. Try again.`,
       };
     }
-    send(`${RS}DONE ${JSON.stringify(result)}`);
+    send(record("DONE", JSON.stringify(result)));
     if (open) {
       try {
         controller.close();
@@ -223,6 +244,66 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
   return new Response(stream.pipeThrough(new TextEncoderStream()), {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
   });
+}
+
+/** Art direction: three directions, one drawn. Never fatal: without a plan the builder still designs. */
+async function makePlan({
+  site,
+  message,
+  playbook,
+  currentPage,
+  send,
+}: {
+  site: Site;
+  message: string;
+  playbook: string;
+  currentPage: string | null;
+  send: (text: string) => void;
+}): Promise<Plan | null> {
+  const planner = modelFor("plan") ?? modelFor("generate");
+  if (!planner) return null;
+  send(record("PLANNING"));
+  const lenses = newLenses();
+  const started = Date.now();
+  try {
+    const result = await generateText({
+      model: planner.model,
+      instructions: { role: "system", content: await planSystemPrompt(), providerOptions: CACHE },
+      prompt: planPrompt({
+        message,
+        brief: site.brief,
+        playbook,
+        language: LANGUAGE[site.language] ?? LANGUAGE.en,
+        currentPage,
+        lenses,
+      }),
+      maxOutputTokens: 3000,
+      timeout: 75_000,
+    });
+    const plan = parsePlan(result.text, lenses);
+    if (!plan) {
+      console.error("generate: plan unreadable, building without one");
+      return null;
+    }
+    const chosen = plan.directions[plan.chosen];
+    console.info(
+      `generate: planned in ${((Date.now() - started) / 1000).toFixed(0)}s via ${planner.id}: ` +
+        plan.directions.map((d, i) => `${i === plan.chosen ? "*" : ""}${d.name} (${d.conventionality})`).join(", "),
+    );
+    const summary: PlanSummary = {
+      name: chosen.name,
+      idea: chosen.idea,
+      world: chosen.world,
+      palette: chosen.palette.map((p) => p.hex),
+      display: chosen.type.display,
+      alternates: plan.directions.filter((_, i) => i !== plan.chosen).map((d) => ({ name: d.name, idea: d.idea })),
+    };
+    send(record("PLAN", JSON.stringify(summary)));
+    return plan;
+  } catch (error) {
+    console.error("generate: planning failed, building without a plan:", reason(error));
+    return null;
+  }
 }
 
 async function finishTurn({
@@ -274,12 +355,12 @@ async function finishTurn({
   }
 
   // 2. Check it; fix problems once with the fast model, free for the owner.
-  send(`${RS}STATUS Checking the page`);
+  send(record("STATUS", "Checking the page"));
   let checked = checkPage(page, brief);
   let problems = [...failedEdits, ...checked.issues];
   const repaired: string[] = [];
   if (problems.length && fixer) {
-    send(`${RS}STATUS Fixing ${problems.length === 1 ? "a small problem" : `${problems.length} small problems`}`);
+    send(record("STATUS", `Fixing ${problems.length === 1 ? "a small problem" : `${problems.length} small problems`}`));
     try {
       const fix = await generateText({
         model: fixer.model,
@@ -303,7 +384,7 @@ async function finishTurn({
   if (checked.removed.length) console.info("generate: removed", checked.removed);
 
   // 3. Compile Tailwind and save as a new version.
-  send(`${RS}STATUS Finishing`);
+  send(record("STATUS", "Finishing"));
   console.info(`generate: checked, ${problems.length} problems left, ${repaired.length} fixed`);
   const html = await finalizeHtml(checked.html);
   const versionId = await store.saveDraft(site.id, html, brief, brief.name ?? brief.workingName, message.slice(0, 80));

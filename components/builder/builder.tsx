@@ -27,7 +27,7 @@ import { listVersions, publishSite, restoreVersion, type VersionRow } from "@/ap
 import { LogoMark } from "@/components/brand/logo";
 import { CREDIT_COST } from "@/lib/billing/plans";
 import { isRedesign } from "@/lib/llm/intent";
-import { parseOutput, splitStream, type FinalResult } from "@/lib/site/protocol";
+import { parseOutput, splitStream, type FinalResult, type PlanSummary } from "@/lib/site/protocol";
 import { CheckoutDialog, type CheckoutMode } from "./checkout-dialog";
 import { PreviewFrame, type PreviewReport } from "./preview-frame";
 
@@ -63,6 +63,8 @@ type Run = {
   page: string | null;
   edits: number;
   status: string | null;
+  planning: boolean;
+  plan: PlanSummary | null;
 };
 
 type Stage = { label: string; detail: string };
@@ -98,7 +100,7 @@ function stageOf(run: Run): { index: number; fixing: boolean } {
   if (run.status) return { index: steps - 2, fixing };
   if (run.mode === "edit") return { index: run.chars > 0 ? 1 : 0, fixing };
   if (run.page !== null) return { index: 2, fixing };
-  return { index: run.chars > 0 ? 1 : 0, fixing };
+  return { index: run.planning || run.plan || run.chars > 0 ? 1 : 0, fixing };
 }
 
 function useElapsed(since: number) {
@@ -152,6 +154,36 @@ function Segmented<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+const safeParse = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+function PlanCard({ plan }: { plan: PlanSummary }) {
+  return (
+    <m.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4, ease: SOFT }}
+      className="mt-2 rounded-[12px] bg-bg/50 p-3 ring-1 ring-line"
+    >
+      <p className="text-[13.5px] font-semibold text-fg">“{plan.name}”</p>
+      <p className="mt-1 text-[12.5px] leading-relaxed text-fg-muted">{plan.idea}</p>
+      <div className="mt-2.5 flex items-center gap-2">
+        <span className="flex -space-x-1">
+          {plan.palette.slice(0, 6).map((hex) => (
+            <span key={hex} className="size-4 rounded-full ring-2 ring-surface-2" style={{ background: hex }} />
+          ))}
+        </span>
+        {plan.display ? <span className="truncate text-[12px] text-fg-subtle">{plan.display.replace(/\s*\(.*\)$/, "")}</span> : null}
+      </div>
+    </m.div>
   );
 }
 
@@ -227,7 +259,8 @@ function RunCard({ run }: { run: Run }) {
                     </span>
                   ) : null}
                 </p>
-                {current ? <p className="mt-0.5 text-[12.5px] text-fg-subtle">{step.detail}</p> : null}
+                {current && !(i === 1 && run.plan) ? <p className="mt-0.5 text-[12.5px] text-fg-subtle">{step.detail}</p> : null}
+                {i === 1 && run.plan && run.mode !== "edit" ? <PlanCard plan={run.plan} /> : null}
                 {current && writing && run.page ? <CodeTail code={run.page} /> : null}
               </div>
             </li>
@@ -288,6 +321,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   const [run, setRun] = useState<Run | null>(null);
   const [failed, setFailed] = useState<{ text: string; retry: Request } | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>(DEFAULT_SUGGESTIONS);
+  const [alternates, setAlternates] = useState<{ name: string; idea: string }[]>([]);
   const [report, setReport] = useState<PreviewReport | null>(null);
   const [slug, setSlug] = useState(initial.slug);
   const [published, setPublished] = useState(initial.published);
@@ -315,7 +349,17 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     async (request: Request) => {
       setFailed(null);
       setReport(null);
-      setRun({ mode: request.mode, startedAt: Date.now(), chars: 0, reply: "", page: null, edits: 0, status: null });
+      setRun({
+        mode: request.mode,
+        startedAt: Date.now(),
+        chars: 0,
+        reply: "",
+        page: null,
+        edits: 0,
+        status: null,
+        planning: false,
+        plan: null,
+      });
       let final: FinalResult | null = null;
       // If nothing arrives for 2 minutes, stop waiting and say so.
       const abort = new AbortController();
@@ -358,6 +402,8 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
               page: parsed.page,
               edits: parsed.edits.length,
               status: parts.status,
+              planning: parts.planning,
+              plan: parts.plan ? (safeParse(parts.plan) as PlanSummary | null) : null,
             },
           );
           if (parts.done) final = JSON.parse(parts.done) as FinalResult;
@@ -385,6 +431,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
       if (result.html) setHtml(result.html);
       setMessages((list) => [...list, { role: "assistant", content: result.reply }]);
       setSuggestions(result.suggestions.length ? result.suggestions : DEFAULT_SUGGESTIONS);
+      if (result.alternates?.length) setAlternates(result.alternates);
       setVersions(null);
       if (result.versionId && published) setDirty(true);
       if (result.repaired.length) {
@@ -598,6 +645,21 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
                 Fix {reportCount} preview {reportCount === 1 ? "issue" : "issues"}
               </button>
             ) : null}
+            {alternates.map((a) => (
+              <button
+                key={a.name}
+                type="button"
+                title={a.idea}
+                onClick={() => {
+                  setAlternates((list) => list.filter((x) => x.name !== a.name));
+                  send(`Redesign it in the "${a.name}" direction: ${a.idea}`);
+                }}
+                className="flex shrink-0 items-center gap-1.5 rounded-full border border-neel/40 bg-neel/10 px-3 py-1 text-[13px] text-fg transition-colors hover:bg-neel/20"
+              >
+                <Sparkles className="size-3.5 text-haldi" aria-hidden="true" />
+                Try “{a.name}”
+              </button>
+            ))}
             {suggestions.map((s) => (
               <button
                 key={s}

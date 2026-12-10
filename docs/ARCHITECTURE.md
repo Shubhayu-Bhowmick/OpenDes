@@ -76,6 +76,7 @@ Flow: the dashboard composer calls `createSite`, which stores the first message 
 
 A turn on the server:
 1. Decide the action: `build` (no page yet), `redesign` (`lib/llm/intent.ts`, a new look across the page) or `edit`. Charge credits.
+   For build and redesign, **art direction** (`lib/llm/direction.ts`, the `plan` model role): three directions with conventionality scores, one drawn with a bias towards bolder ones, the other two offered as "Try …" chips. See `skills/README.md` for why and how.
 2. Stream the model. Build and redesign use the generate model and write a full `<page>`; edits use the edit model and return `<edits>`.
 3. Parse (`lib/site/protocol.ts`), update the brief, apply the edits (exact match, then whitespace-tolerant). A cut-off page or edits that don't apply fail the turn and refund it.
 4. Check the page (`lib/site/check.ts`, parse5): strip unsafe tags, then list problems (missing title, viewport or h1; placeholder text; phone numbers not in the brief; no call or WhatsApp link when there's a phone; outside images; over 200 KB).
@@ -94,6 +95,7 @@ Publishing copies `sites.html` to `published_html` and expires the `site:<slug>`
 | Tailwind compile (native addons, so listed in `serverExternalPackages`) | `lib/site/finalize.ts` |
 | Brief schema and clamping | `lib/spec/schema.ts`, `lib/spec/normalize.ts` |
 | Redesign or edit routing (no model call) | `lib/llm/intent.ts` |
+| Art direction: plan, lenses, sampling | `lib/llm/direction.ts` |
 | Model roles and registry | `lib/llm/models.ts` |
 | Prompts from `skills/*.md` (system prompt cached) | `lib/llm/prompt.ts` |
 | Demo mode when no key is set | `lib/llm/demo.ts` |
@@ -108,7 +110,8 @@ Known gaps: no sign-in (cookie ownership only), no rate limiting on generation, 
 - **Brief = memory.** A structured record of the business (name or working name, category, city and area, offerings marked confirmed or assumed, contact, facts the owner stated, style wishes, assumptions, missing details). It's saved on the site and sent back every turn, so details survive however long the chat gets. `normalizeBrief` never drops a contact detail once given.
 - **System prompt** (cached): the designer role plus `skills/design`, `skills/rules` and `skills/copy`. Draft-first: a specific, finished-looking site every time; working names and typical items allowed as marked assumptions; never invented phone numbers, prices, years or reviews.
 - **Per request**: the brief, the current page, the last chat messages, the owner's message fenced in `<owner_message>`, and one design direction from `skills/playbooks` picked by keywords.
-- **Models**: Sonnet 5.5 writes pages (build and redesign), Haiku 5.5 makes edits and repairs. Override with `OPENDES_MODEL_GENERATE` and `OPENDES_MODEL_EDIT` (`provider:model-id`, e.g. an OpenAI model).
+- **Models**: Sonnet 5.5 plans directions and writes pages (build and redesign), Haiku 5.5 makes edits and repairs. Override with `OPENDES_MODEL_PLAN`, `OPENDES_MODEL_GENERATE` and `OPENDES_MODEL_EDIT` (`provider:model-id`, e.g. an OpenAI model).
+- **Outside files on generated pages**: only fonts from Google Fonts and Fontshare, and pinned Motion, Lenis and Iconify builds from jsDelivr (`lib/site/check.ts` removes anything else). GSAP is deliberately not used: its free licence restricts products that compete with Webflow's visual builder.
 - **Suggestions**: 2 or 3 tappable next steps. Ones ending in "…" fill the input; others send at once.
 
 ## Pricing and payments (v1)
