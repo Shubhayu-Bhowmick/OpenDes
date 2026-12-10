@@ -96,11 +96,11 @@ We charge only for what costs us money: **credits** for AI work. Building, publi
 | Building, previewing, publishing on an OpenDes address | Free, with 30 welcome credits per account |
 | A new site | 10 credits |
 | A change by chat | 1 credit |
-| 100 credits | ₹149 |
-| 300 credits | ₹399 |
+| 100 credits | ₹99 |
+| 200 credits | ₹179 |
 | Connecting your own domain | Free (planned, not built) |
 
-Our cost: about ₹5 per new site (Sonnet 5.5) and under ₹0.50 per change (Haiku 5.5), plus PayU's fee (about 2% + 18% GST on the fee). Hosting a site on our address costs close to nothing (one cached page in our app).
+Credits never expire. Our cost: about ₹5 per new site (Sonnet 5.5) and under ₹0.50 per change (Haiku 5.5), plus PayU's fee (about 2% + 18% GST on the fee). Hosting a site on our address costs close to nothing (one cached page in our app).
 
 **Credits** are a ledger (`credit_ledger`). Generation charges before calling the model and refunds on failure. Credits apply when PayU is configured, and always in production. Locally without PayU keys everything is free.
 

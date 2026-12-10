@@ -5,8 +5,9 @@
   Our cost per action, roughly (December 2026 prices):
   - a new site with Sonnet 5.5: about ₹5
   - a change with Haiku 5.5: under ₹0.50
-  So 1 credit is sold at about ₹1.50, which covers AI cost, PayU's fee
-  and abuse, and leaves margin.
+  So 1 credit costs us at most about ₹0.50. Packs sell at ₹0.90 to ₹0.99
+  a credit: about 40 to 47% margin after PayU's fee, less if GST applies.
+  Credits never expire.
 
   We charge only for what costs us money: AI work, as credits.
   Publishing is free, on an OpenDes address or on a domain the owner
@@ -24,8 +25,8 @@ export const CREDIT_COST = {
 export const WELCOME_CREDITS = 30;
 
 export const CREDIT_PACKS = [
-  { id: "credits-100", name: "100 credits", credits: 100, amountPaise: 14900 },
-  { id: "credits-300", name: "300 credits", credits: 300, amountPaise: 39900 },
+  { id: "credits-100", name: "100 credits", credits: 100, amountPaise: 9900 },
+  { id: "credits-200", name: "200 credits", credits: 200, amountPaise: 17900 },
 ] as const;
 
 export type PackId = (typeof CREDIT_PACKS)[number]["id"];

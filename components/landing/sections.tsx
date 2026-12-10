@@ -143,7 +143,7 @@ const RATES = [
   ["Build your site", `${WELCOME_CREDITS} credits to start, enough for one site and about 20 changes`, "Free"],
   ["Publish on an OpenDes address", "hosting included, for as long as you keep the site", "Free"],
   [CREDIT_PACKS[0].name, `a change uses ${CREDIT_COST.edit} credit, a new site ${CREDIT_COST.build}`, rupees(CREDIT_PACKS[0].amountPaise)],
-  [CREDIT_PACKS[1].name, "for bigger rewrites or several sites", rupees(CREDIT_PACKS[1].amountPaise)],
+  [CREDIT_PACKS[1].name, "for bigger rewrites or several sites, credits never expire", rupees(CREDIT_PACKS[1].amountPaise)],
   ["Use your own domain, .in or .com", "connect a domain you already own, coming soon", "Free"],
 ] as const;
 
