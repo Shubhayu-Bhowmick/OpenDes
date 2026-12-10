@@ -20,6 +20,30 @@ export const maxDuration = 300;
 const MAX_MESSAGE = 2000;
 const CACHE = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
 
+// Give up instead of waiting forever: on the first token, on a stalled
+// stream, and on the whole call.
+// (Our own timers: the SDK's firstChunkMs doesn't cover waiting for the
+// response to start, and its totalMs ends the stream without an error.)
+const TIMEOUT = {
+  page: { first: 90_000, stall: 60_000, total: 290_000 },
+  edit: { first: 60_000, stall: 45_000, total: 120_000 },
+};
+
+/** A short, readable reason for the terminal and the owner. */
+function reason(error: unknown): string {
+  const e = error as { message?: string; statusCode?: number; responseBody?: string; name?: string } | null;
+  const body = e?.responseBody ? ` ${e.responseBody.slice(0, 300)}` : "";
+  const text = `${e?.statusCode ? `HTTP ${e.statusCode}: ` : ""}${e?.message ?? String(error)}${body}`;
+  if (/timeout|timed out|aborted/i.test(text)) return "The AI took too long to answer.";
+  if (e?.statusCode === 401 || /api.key|authentication|x-api-key/i.test(text)) return "The AI key was rejected. Check ANTHROPIC_API_KEY in .env.local.";
+  if (e?.statusCode === 404 || /not.found|model/i.test(text)) return `The AI model wasn't found. ${text.slice(0, 160)}`;
+  if (e?.statusCode === 429 || /rate.limit|overloaded|credit balance/i.test(text)) return `The AI service is busy or out of credit. ${text.slice(0, 160)}`;
+  return text.slice(0, 200);
+}
+
+/** A failure already explained in words the owner can read. */
+class TurnError extends Error {}
+
 function fail(status: number, message: string) {
   return Response.json({ error: message }, { status });
 }
@@ -114,8 +138,25 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
           : demoOutput(message);
         for await (const piece of trickle(text)) send(piece);
       } else {
+        const started = Date.now();
+        let streamError: unknown = null;
+        const limits = action === "edit" ? TIMEOUT.edit : TIMEOUT.page;
+        const abort = new AbortController();
+        let stopped: string | null = null;
+        const stopAfter = (ms: number, why: string) =>
+          setTimeout(() => {
+            stopped = why;
+            abort.abort();
+          }, ms);
+        const total = stopAfter(limits.total, `The AI didn't finish within ${limits.total / 60_000 > 1 ? `${Math.round(limits.total / 60_000)} minutes` : "2 minutes"}.`);
+        let idle = stopAfter(limits.first, `The AI didn't start answering within ${limits.first / 1000} seconds.`);
+        console.info(`generate: ${action} with ${writer.id}, waiting for the first token`);
         const response = streamText({
           model: writer.model,
+          abortSignal: abort.signal,
+          onError: ({ error }) => {
+            streamError = error;
+          },
           instructions: { role: "system", content: await systemPrompt(), providerOptions: CACHE },
           prompt: editing
             ? editPrompt({
@@ -129,20 +170,43 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
             : createPrompt(message, site.language, playbook),
           maxOutputTokens: action === "edit" ? 8000 : 24000,
         });
+        let nextLog = 0;
         for await (const delta of response.textStream) {
+          clearTimeout(idle);
+          idle = stopAfter(limits.stall, `The AI stopped writing for ${limits.stall / 1000} seconds.`);
+          if (!text) console.info(`generate: first token after ${((Date.now() - started) / 1000).toFixed(1)}s`);
           text += delta;
           send(delta);
+          if (text.length >= nextLog) {
+            if (nextLog) console.info(`generate: ${(text.length / 1000).toFixed(0)} KB after ${((Date.now() - started) / 1000).toFixed(0)}s`);
+            nextLog += 10_000;
+          }
         }
+        clearTimeout(idle);
+        clearTimeout(total);
+        if (stopped) {
+          console.error(`generate: stopped: ${stopped} (${text.length} chars written)`);
+          throw new TurnError(stopped);
+        }
+        if (streamError) {
+          console.error("generate: model error:", reason(streamError));
+          throw new TurnError(reason(streamError));
+        }
+        const usage = await Promise.resolve(response.usage).catch(() => null);
+        console.info(
+          `generate: model done in ${((Date.now() - started) / 1000).toFixed(0)}s, ${text.length} chars, ${usage?.outputTokens ?? "?"} output tokens`,
+        );
       }
 
       result = await finishTurn({ site, text, currentPage, message, charged, fixer, send });
       if (!result.ok && charged > 0) await refundCredits(owner, charged, `refund:${id}:${nanoid(8)}`);
     } catch (error) {
-      console.error("generate: failed", error instanceof Error ? error.message : error);
+      const why = error instanceof TurnError ? error.message : reason(error);
+      console.error("generate: failed:", why);
       if (charged > 0) await refundCredits(owner, charged, `refund:${id}:${nanoid(8)}`);
       result = {
         ok: false, html: null, versionId: null, reply: "", suggestions: [], repaired: [], issues: [], charged: 0,
-        error: "Something went wrong while writing your site. Your credits are back. Try again.",
+        error: `${why} Your credits are back. Try again.`,
       };
     }
     send(`${RS}DONE ${JSON.stringify(result)}`);
@@ -222,6 +286,7 @@ async function finishTurn({
         instructions: { role: "system", content: await systemPrompt(), providerOptions: CACHE },
         prompt: repairPrompt({ page: checked.html, problems, brief }),
         maxOutputTokens: 6000,
+        timeout: 60_000,
       });
       const fixed = parseOutput(fix.text);
       if (fixed.edits.length) {
@@ -239,6 +304,7 @@ async function finishTurn({
 
   // 3. Compile Tailwind and save as a new version.
   send(`${RS}STATUS Finishing`);
+  console.info(`generate: checked, ${problems.length} problems left, ${repaired.length} fixed`);
   const html = await finalizeHtml(checked.html);
   const versionId = await store.saveDraft(site.id, html, brief, brief.name ?? brief.workingName, message.slice(0, 80));
   await store.addMessage(site.id, { role: "assistant", content: reply });

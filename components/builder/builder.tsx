@@ -189,9 +189,17 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
       setReport(null);
       setRun({ reply: "", page: null, edits: 0, status: null, bytes: 0 });
       let final: FinalResult | null = null;
+      // If nothing arrives for 2 minutes, stop waiting and say so.
+      const abort = new AbortController();
+      let watchdog = setTimeout(() => abort.abort(), 120_000);
+      const alive = () => {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => abort.abort(), 120_000);
+      };
       try {
         const response = await fetch(`/api/sites/${initial.id}/generate`, {
           method: "POST",
+          signal: abort.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(request.resume ? { resume: true } : { message: request.message }),
         });
@@ -210,6 +218,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
+          alive();
           text += value;
           const parts = splitStream(text);
           const parsed = parseOutput(parts.model);
@@ -225,8 +234,14 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
       } catch (error) {
         final = {
           ok: false, html: null, versionId: null, reply: "", suggestions: [], repaired: [], issues: [], charged: 0,
-          error: error instanceof Error ? error.message : "The connection dropped.",
+          error: abort.signal.aborted
+            ? "No answer from the AI for 2 minutes, so this stopped. If it doesn't come back, check the terminal running the app."
+            : error instanceof Error
+              ? error.message
+              : "The connection dropped.",
         };
+      } finally {
+        clearTimeout(watchdog);
       }
 
       setRun(null);
