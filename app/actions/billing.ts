@@ -3,6 +3,8 @@
 import { headers } from "next/headers";
 import { customAlphabet } from "nanoid";
 import { z } from "zod";
+import { betaMode, modelFor, modelLabel } from "@/lib/llm/models";
+import { betaLimits, usageStore } from "@/lib/store/usage";
 import { creditBalance, creditsEnforced } from "@/lib/billing/credits";
 import { PRICE_BOOK, formatPrice, packName, payuAmount, type Currency, type Pack } from "@/lib/billing/plans";
 import { visitorCurrency } from "@/lib/geo";
@@ -19,6 +21,8 @@ export type BillingState = {
   /** Prices for the visitor's region, decided on the server from their country. */
   currency: Currency;
   packs: Pack[];
+  /** The free beta: what's left today, and which model does the work. Null outside the beta. */
+  beta: { designsLeft: number; changesLeft: number; designs: number; changes: number; model: string } | null;
 };
 
 export async function getBillingState(): Promise<BillingState> {
@@ -32,6 +36,20 @@ export async function getBillingState(): Promise<BillingState> {
     paymentsEnabled: payuEnabled(),
     testMode: payuMode() === "test",
     balance: owner && enforced ? await creditBalance(owner) : 0,
+    beta: betaMode() ? await betaState(owner) : null,
+  };
+}
+
+async function betaState(owner: string | null) {
+  const limits = betaLimits();
+  const used = owner ? await usageStore().used(owner) : { design: 0, change: 0 };
+  const writer = modelFor("generate");
+  return {
+    designs: limits.design,
+    changes: limits.change,
+    designsLeft: Math.max(0, limits.design - used.design),
+    changesLeft: Math.max(0, limits.change - used.change),
+    model: writer ? modelLabel(writer.id) : "demo mode",
   };
 }
 

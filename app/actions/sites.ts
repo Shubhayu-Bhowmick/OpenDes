@@ -1,5 +1,7 @@
 "use server";
 
+import { betaMode } from "@/lib/llm/models";
+import { betaDesignsUsedUp, betaLimits, usageStore } from "@/lib/store/usage";
 import { updateTag } from "next/cache";
 import { publishDraft } from "@/lib/sites/publish";
 import { ensureOwnerId, readOwnerId } from "@/lib/owner";
@@ -15,6 +17,11 @@ export async function createSite(message: string, language: Language): Promise<C
 
   try {
     const owner = await ensureOwnerId();
+    // In the free beta, say so before making a site that can't be designed today.
+    if (betaMode()) {
+      const limit = betaLimits().design;
+      if ((await usageStore().used(owner)).design >= limit) return { ok: false, error: betaDesignsUsedUp(limit) };
+    }
     const id = await sites().createSite(owner, text, lang);
     return { ok: true, id };
   } catch (error) {

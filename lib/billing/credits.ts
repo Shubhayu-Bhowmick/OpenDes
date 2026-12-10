@@ -11,6 +11,8 @@ import { CREDIT_COST, WELCOME_CREDITS } from "./plans";
 */
 
 export function creditsEnforced() {
+  // The free beta has a daily allowance instead of credits (lib/store/usage.ts).
+  if (process.env.OPENDES_BETA === "1") return false;
   return payuEnabled() || process.env.NODE_ENV === "production";
 }
 

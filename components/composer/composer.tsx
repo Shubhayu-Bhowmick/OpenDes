@@ -44,7 +44,7 @@ const swap = {
 
 const initialState: WaitlistState = { status: "idle", message: "" };
 
-export function Composer({ variant }: { variant: "landing" | "app" }) {
+export function Composer({ variant, beta = false }: { variant: "landing" | "app"; beta?: boolean }) {
   const id = useId();
   const [text, setText] = useState("");
   const [lang, setLang] = useState<Lang>("en");
@@ -83,7 +83,7 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
     function onPrompt(event: Event) {
       const detail = (event as CustomEvent<PromptDetail>).detail ?? {};
       if (typeof detail.text === "string") setText(detail.text);
-      if (detail.action === "email" && variant === "landing") {
+      if (detail.action === "email" && variant === "landing" && !beta) {
         setSource(detail.scroll ? "nav" : "cta");
         setStep("email");
       }
@@ -105,14 +105,15 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
     }
     window.addEventListener(PROMPT_EVENT, onPrompt);
     return () => window.removeEventListener(PROMPT_EVENT, onPrompt);
-  }, [variant]);
+  }, [variant, beta]);
 
   const submitting = useRef(false);
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (!ready) return;
-    if (variant === "landing") {
+    // Before launch the landing page collects emails; in the free beta it builds.
+    if (variant === "landing" && !beta) {
       setStep("email");
       return;
     }
@@ -215,7 +216,7 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
 
                 <div className="flex items-center gap-3">
                   <span className="hidden text-[13px] text-fg-subtle sm:block">
-                    Enter to send
+                    {variant === "landing" && beta ? "Free beta · Enter to build" : "Enter to send"}
                   </span>
                   <m.button
                     type="submit"

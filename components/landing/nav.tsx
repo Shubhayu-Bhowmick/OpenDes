@@ -12,7 +12,7 @@ const LINKS = [
   { href: "#faq", label: "Questions" },
 ];
 
-export function Nav() {
+export function Nav({ beta = false }: { beta?: boolean }) {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -50,10 +50,10 @@ export function Nav() {
         <m.button
           type="button"
           whileTap={{ scale: 0.96 }}
-          onClick={() => sendPrompt({ action: "email", scroll: true })}
+          onClick={() => sendPrompt(beta ? { scroll: true } : { action: "email", scroll: true })}
           className="rounded-full bg-fg px-4 py-2 text-[15px] font-semibold text-bg transition-colors duration-300 hover:bg-white"
         >
-          Join the waitlist
+          {beta ? "Try the free beta" : "Join the waitlist"}
         </m.button>
       </div>
     </header>

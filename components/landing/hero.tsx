@@ -6,7 +6,7 @@ import { PromptChips } from "@/components/examples/prompt-chips";
 
 const d = (n: number) => ({ "--d": n }) as CSSProperties;
 
-export function Hero() {
+export function Hero({ beta = false }: { beta?: boolean }) {
   return (
     <section
       id="top"
@@ -15,11 +15,11 @@ export function Hero() {
       <Subah />
       <div className="relative z-10 flex w-full max-w-[760px] flex-col items-center text-center">
         <a
-          href="#price"
+          href={beta ? "#start" : "#price"}
           style={d(0)}
           className="rise group inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] py-1.5 pl-4 pr-3 text-[14px] text-fg-muted backdrop-blur-md transition-colors duration-300 hover:border-white/20 hover:text-fg"
         >
-          Your first site is free. No monthly bill.
+          {beta ? "Free beta: try it now, no sign-up" : "Your first site is free. No monthly bill."}
           <ChevronRight
             aria-hidden="true"
             className="size-4 transition-transform duration-300 group-hover:translate-x-0.5"
@@ -36,7 +36,7 @@ export function Hero() {
           made for it, in Hindi or English, and publishes it free.
         </p>
         <div style={d(3)} className="rise mt-10 w-full">
-          <Composer variant="landing" />
+          <Composer variant="landing" beta={beta} />
         </div>
         <div style={d(4)} className="rise mt-6">
           <PromptChips />

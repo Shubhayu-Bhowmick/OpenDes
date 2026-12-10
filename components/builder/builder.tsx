@@ -498,6 +498,24 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     const text = (preset ?? input).trim();
     if (!text || busy) return;
     const action = costOf(text);
+    if (billing.beta) {
+      const design = action !== "edit";
+      const left = design ? billing.beta.designsLeft : billing.beta.changesLeft;
+      if (left <= 0) {
+        setNotice({
+          tone: "wait",
+          text: design
+            ? `You've used today's ${billing.beta.designs} free ${billing.beta.designs === 1 ? "design" : "designs"}. Changes to your sites still work, and new designs reset at midnight IST.`
+            : `You've used today's ${billing.beta.changes} free ${billing.beta.changes === 1 ? "change" : "changes"}. They reset at midnight IST.`,
+        });
+        return;
+      }
+      setBilling((b) =>
+        b.beta
+          ? { ...b, beta: { ...b.beta, ...(design ? { designsLeft: b.beta.designsLeft - 1 } : { changesLeft: b.beta.changesLeft - 1 }) } }
+          : b,
+      );
+    }
     if (billing.creditsEnforced && billing.balance < CREDIT_COST[action]) {
       if (billing.paymentsEnabled) {
         setCheckout({
@@ -698,9 +716,11 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
           />
           <div className="flex items-center justify-between px-2.5 pb-2.5">
             <span className="px-1.5 text-[12.5px] text-fg-subtle">
-              {html && input.trim() && billing.creditsEnforced
-                ? `Uses ${CREDIT_COST[costOf(input)]} ${CREDIT_COST[costOf(input)] === 1 ? "credit" : "credits"}`
-                : "Enter to send"}
+              {billing.beta
+                ? `Free beta · ${billing.beta.model}`
+                : html && input.trim() && billing.creditsEnforced
+                  ? `Uses ${CREDIT_COST[costOf(input)]} ${CREDIT_COST[costOf(input)] === 1 ? "credit" : "credits"}`
+                  : "Enter to send"}
             </span>
             <m.button
               type="button"
@@ -889,6 +909,18 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
               ]}
             />
           </div>
+          {billing.beta ? (
+            <span
+              title={`Free beta on ${billing.beta.model}. Today: ${billing.beta.designsLeft} of ${billing.beta.designs} new designs and ${billing.beta.changesLeft} of ${billing.beta.changes} changes left.`}
+              className="hidden items-center gap-1.5 rounded-full bg-haldi/10 px-3 py-1.5 text-[13px] text-haldi ring-1 ring-haldi/25 sm:flex"
+            >
+              <Sparkles className="size-3.5" aria-hidden="true" />
+              Free beta
+              <span className="text-fg-subtle">
+                · {billing.beta.designsLeft} {billing.beta.designsLeft === 1 ? "design" : "designs"} left today
+              </span>
+            </span>
+          ) : null}
           {billing.creditsEnforced ? (
             <button
               type="button"

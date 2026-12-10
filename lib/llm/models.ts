@@ -1,48 +1,115 @@
 import "server-only";
 import { anthropic } from "@ai-sdk/anthropic";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { openai } from "@ai-sdk/openai";
+import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { createProviderRegistry, type LanguageModel } from "ai";
 
 /*
-  Role-based model choice. Code asks for a role ("generate", "edit"), never a
-  model name, so swapping providers (or adding OpenRouter later) is a config
-  change: set OPENDES_MODEL_GENERATE="openai:<model-id>" and so on.
+  Role-based model choice. Code asks for a role ("plan", "generate",
+  "edit"), never a model name, so swapping providers is configuration:
+  OPENDES_MODEL_GENERATE="google:gemini-3.8-flash" and so on.
+
+  Two modes:
+  - Pro (default): Claude via Anthropic, paid with credits.
+  - Beta (OPENDES_BETA=1): free to the owner, on Gemini Flash with
+    OpenRouter's free models as the backup, with a daily limit per person.
+
+  Each role has a chain: if the first model is busy, out of quota or gone,
+  the next one with a key is tried (OPENDES_MODEL_FALLBACK, comma-separated).
 */
 
-const registry = createProviderRegistry({ anthropic, openai });
+const google = createGoogleGenerativeAI({
+  apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+});
+const openrouter = createOpenRouter({
+  apiKey: process.env.OPENROUTER_API_KEY,
+  appName: "OpenDes",
+  appUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://opendes.app",
+});
+
+// OpenRouter is called directly: through the registry it runs in a
+// compatibility mode that garbles token counts and finish reasons.
+const registry = createProviderRegistry({ anthropic, openai, google });
 
 export type Role = "generate" | "edit" | "plan";
 
-const DEFAULTS: Record<Role, string> = {
+export function betaMode() {
+  return process.env.OPENDES_BETA === "1";
+}
+
+const PRO: Record<Role, string> = {
   generate: "anthropic:claude-sonnet-5-5",
   edit: "anthropic:claude-haiku-5-5",
   // Art direction: short structured output. The fast model keeps planning
   // to a few seconds and uses a separate rate limit from the page writer.
-  // For richer directions: OPENDES_MODEL_PLAN=anthropic:claude-sonnet-5-5
   plan: "anthropic:claude-haiku-5-5",
 };
 
-const KEY_FOR_PROVIDER: Record<string, string> = {
-  anthropic: "ANTHROPIC_API_KEY",
-  openai: "OPENAI_API_KEY",
+// Gemini's current Flash model (ai.google.dev/gemini-api/docs/models,
+// checked December 2026). openrouter/free picks whichever free model fits.
+const BETA: Record<Role, string> = {
+  generate: "google:gemini-3.8-flash",
+  edit: "google:gemini-3.8-flash",
+  plan: "google:gemini-3.8-flash",
 };
+const BETA_FALLBACK = ["openrouter:openrouter/free"];
 
-export function modelIdFor(role: Role): string {
-  return process.env[`OPENDES_MODEL_${role.toUpperCase()}`]?.trim() || DEFAULTS[role];
-}
+const KEY_FOR_PROVIDER: Record<string, string[]> = {
+  anthropic: ["ANTHROPIC_API_KEY"],
+  openai: ["OPENAI_API_KEY"],
+  google: ["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
+  openrouter: ["OPENROUTER_API_KEY"],
+};
 
 function hasKey(modelId: string) {
   const provider = modelId.split(":")[0];
-  const envName = KEY_FOR_PROVIDER[provider];
-  return Boolean(envName && process.env[envName]);
+  return (KEY_FOR_PROVIDER[provider] ?? []).some((name) => Boolean(process.env[name]));
+}
+
+export function modelIdFor(role: Role): string {
+  return process.env[`OPENDES_MODEL_${role.toUpperCase()}`]?.trim() || (betaMode() ? BETA : PRO)[role];
+}
+
+function chainIds(role: Role): string[] {
+  const fallback = process.env.OPENDES_MODEL_FALLBACK?.split(",").map((s) => s.trim()).filter(Boolean) ?? (betaMode() ? BETA_FALLBACK : []);
+  return [...new Set([modelIdFor(role), ...fallback])];
+}
+
+export type ModelChoice = { id: string; model: LanguageModel };
+
+const choice = (id: string): ModelChoice => ({
+  id,
+  model: id.startsWith("openrouter:")
+    ? openrouter(id.slice("openrouter:".length))
+    : registry.languageModel(id as `anthropic:${string}`),
+});
+
+/** Every model for a role that has a key, best first. Empty means demo mode. */
+export function modelsFor(role: Role): ModelChoice[] {
+  return chainIds(role).filter(hasKey).map(choice);
+}
+
+/** The first usable model for a role, or null (demo mode). */
+export function modelFor(role: Role): ModelChoice | null {
+  return modelsFor(role)[0] ?? null;
 }
 
 /**
- * The model for a role, or null when no API key is configured for it.
- * Null means the builder runs in demo mode.
+ * Per-provider settings for a call. Gemini Flash "thinks" before answering
+ * by default; low thinking keeps builds quick and leaves the output budget
+ * for the page.
  */
-export function modelFor(role: Role): { id: string; model: LanguageModel } | null {
-  const id = modelIdFor(role);
-  if (!hasKey(id)) return null;
-  return { id, model: registry.languageModel(id as `anthropic:${string}`) };
+export function providerOptionsFor(id: string) {
+  if (id.startsWith("google:")) return { google: { thinkingConfig: { thinkingLevel: "low" as const } } };
+  return undefined;
+}
+
+/** A short public name for the model, for the builder's footnote. */
+export function modelLabel(id: string) {
+  const name = id.split(":").slice(1).join(":");
+  if (name.startsWith("gemini-")) return `Gemini ${name.replace("gemini-", "").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}`;
+  if (name === "openrouter/free") return "a free OpenRouter model";
+  if (name.startsWith("claude-")) return `Claude ${name.replace("claude-", "").replace(/-(\d)-(\d)$/, " $1.$2").replace(/\b\w/g, (c) => c.toUpperCase())}`;
+  return name;
 }

@@ -2,9 +2,10 @@ import { generateText, streamText } from "ai";
 import { nanoid } from "nanoid";
 import { after } from "next/server";
 import { refundCredits, spendCredits } from "@/lib/billing/credits";
+import { betaDesignsUsedUp, betaLimits, usageStore, type UsageKind } from "@/lib/store/usage";
 import { demoOutput, trickle } from "@/lib/llm/demo";
 import { isRedesign } from "@/lib/llm/intent";
-import { modelFor } from "@/lib/llm/models";
+import { betaMode, modelFor, modelLabel, modelsFor, providerOptionsFor, type ModelChoice } from "@/lib/llm/models";
 import { loadPlaybook, pickPlaybook } from "@/lib/llm/playbooks";
 import { createPrompt, editPrompt, LANGUAGE, repairPrompt, systemPrompt } from "@/lib/llm/prompt";
 import { readOwnerId } from "@/lib/owner";
@@ -53,9 +54,15 @@ function reason(error: unknown): string {
   const e = (error ?? null) as ApiError | null;
   const status = e?.statusCode;
   const detail = providerMessage(e) || e?.message || String(error);
-  if (status === 401 || status === 403) return `The AI key was rejected (${status}). Check ANTHROPIC_API_KEY in .env.local. ${detail}`.trim();
-  if (status === 429) return `Anthropic's rate limit for your account was hit: ${detail} Check your limits in the Anthropic Console (Settings, Limits).`;
-  if (status === 529 || /overloaded/i.test(detail)) return "Anthropic's servers are overloaded right now.";
+  const url = String((e as { url?: string } | null)?.url ?? "");
+  const who = url.includes("anthropic") ? "Anthropic" : url.includes("googleapis") ? "Gemini" : url.includes("openrouter") ? "OpenRouter" : "The AI provider";
+  const keyName = who === "Anthropic" ? "ANTHROPIC_API_KEY" : who === "Gemini" ? "GEMINI_API_KEY" : who === "OpenRouter" ? "OPENROUTER_API_KEY" : "the AI key";
+  if (status === 401 || status === 403) return `The AI key was rejected (${status}). Check ${keyName} in .env.local. ${detail}`.trim();
+  if (status === 429) {
+    if (betaMode()) return `The free beta is busy right now (${who}'s rate limit). Wait a minute and try again.`;
+    return `${who}'s rate limit for your account was hit: ${detail}${who === "Anthropic" ? " Check your limits in the Anthropic Console (Settings, Limits)." : ""}`;
+  }
+  if (status === 529 || /overloaded/i.test(detail)) return `${who === "The AI provider" ? "The AI provider's" : `${who}'s`} servers are overloaded right now.`;
   if (status === 400 && /credit balance/i.test(detail)) return "Your Anthropic account is out of API credit. Add credit in the Anthropic Console (Billing).";
   if (status === 404) return `The AI model wasn't found: ${detail}`;
   if (status) return `The AI service returned an error (${status}): ${detail}`.slice(0, 300);
@@ -90,7 +97,7 @@ async function streamOnce({
   limits,
   onDelta,
 }: {
-  model: NonNullable<ReturnType<typeof modelFor>>;
+  model: ModelChoice;
   system: string;
   prompt: string;
   maxOutputTokens: number;
@@ -113,6 +120,7 @@ async function streamOnce({
     model: model.model,
     abortSignal: abort.signal,
     maxRetries: 0,
+    providerOptions: providerOptionsFor(model.id),
     onError: ({ error: e }) => {
       error = e;
     },
@@ -201,18 +209,40 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
 
   const editing = site.html !== null;
   const action = !editing ? "build" : isRedesign(message) ? "redesign" : "edit";
-  const writer = modelFor(action === "edit" ? "edit" : "generate");
-  const fixer = modelFor("edit");
+  const writers = modelsFor(action === "edit" ? "edit" : "generate");
+  const writer = writers[0] ?? null;
+  const fixers = modelsFor("edit");
+  const beta = betaMode();
 
-  // Charge before calling the model (demo mode is free); refund if it fails.
+  // Pay before calling the model (demo mode is free): credits in Pro, the
+  // daily allowance in the free beta. Given back if it fails.
   let charged = 0;
-  if (writer) {
+  let usedAllowance: UsageKind | null = null;
+  if (writer && beta) {
+    const kind: UsageKind = action === "edit" ? "change" : "design";
+    const limit = betaLimits()[kind];
+    const taken = await usageStore().take(owner, kind, limit);
+    if (taken === null) {
+      return fail(
+        429,
+        kind === "design"
+          ? betaDesignsUsedUp(limit)
+          : `You've used today's ${limit} free ${limit === 1 ? "change" : "changes"}. They reset at midnight IST.`,
+      );
+    }
+    usedAllowance = kind;
+  } else if (writer) {
     const spend = await spendCredits(owner, action);
     if (!spend.ok) {
       return fail(402, `You need ${spend.needed} credits for this and have ${spend.balance}.`);
     }
     charged = spend.charged;
   }
+  const giveBack = async () => {
+    if (charged > 0) await refundCredits(owner, charged, `refund:${id}:${nanoid(8)}`);
+    if (usedAllowance) await usageStore().giveBack(owner, usedAllowance);
+  };
+  const giveBackNote = beta ? "This didn't count towards today's free limit." : "Your credits are back.";
 
   const firstMessage = history.find((m) => m.role === "user")?.content;
   const playbook = await loadPlaybook(pickPlaybook(site.brief?.category, firstMessage, message));
@@ -257,7 +287,7 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
           send(record("PLAN", JSON.stringify(demoPlan)));
         }
         text = editing
-          ? "<reply>Demo mode can't change pages. Add ANTHROPIC_API_KEY to .env.local and ask again.</reply>"
+          ? "<reply>Demo mode can't change pages. Add an AI key to .env.local (ANTHROPIC_API_KEY, or GEMINI_API_KEY with OPENDES_BETA=1) and ask again.</reply>"
           : demoOutput(message);
         for await (const piece of trickle(text)) send(piece);
       } else {
@@ -277,11 +307,13 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
             })
           : createPrompt(message, site.language, playbook, direction);
         const system = await systemPrompt();
+        let current = 0;
         console.info(`generate: ${action} with ${writer.id}, waiting for the first token`);
         let nextLog = 10_000;
         for (let attempt = 0; ; attempt++) {
+          const model = writers[current];
           const result = await streamOnce({
-            model: writer,
+            model,
             system,
             prompt,
             maxOutputTokens: action === "edit" ? 8000 : 32000,
@@ -305,12 +337,19 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
               console.warn(
                 `generate: page unfinished after ${text.length} chars (${result.stopped ?? `finish ${result.finish}`}); asking the AI to continue`,
               );
-              text = await continuePage({ writer, system, text, send });
+              text = await continuePage({ writer: model, system, text, send });
             }
             break;
           }
+          console.error(`generate: ${model.id} error (attempt ${attempt + 1}): ${reason(result.error)}`);
+          // Nothing written yet and another model to try: switch straight away.
+          if (!text && current + 1 < writers.length) {
+            current++;
+            console.warn(`generate: switching to ${writers[current].id}`);
+            send(record("NOTICE", `${modelLabel(model.id)} is busy, so a backup model is taking over…`));
+            continue;
+          }
           const wait = text ? null : retryDelay(result.error, attempt);
-          console.error(`generate: model error (attempt ${attempt + 1}): ${reason(result.error)}`);
           if (wait === null || attempt >= 2) throw new TurnError(reason(result.error));
           send(record("NOTICE", `The AI service is busy. Trying again in ${wait}s…`));
           await sleep(wait * 1000);
@@ -318,16 +357,19 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
         }
       }
 
-      result = await finishTurn({ site, text, currentPage, message, charged, fixer, send });
+      result = await finishTurn({ site, text, currentPage, message, charged, fixers, send });
       if (result.ok && alternates.length) result = { ...result, alternates };
-      if (!result.ok && charged > 0) await refundCredits(owner, charged, `refund:${id}:${nanoid(8)}`);
+      if (!result.ok) {
+        await giveBack();
+        if (result.error) result = { ...result, error: result.error.replace("Your credits are back.", giveBackNote) };
+      }
     } catch (error) {
       const why = error instanceof TurnError ? error.message : reason(error);
       console.error("generate: failed:", why);
-      if (charged > 0) await refundCredits(owner, charged, `refund:${id}:${nanoid(8)}`);
+      await giveBack();
       result = {
         ok: false, html: null, versionId: null, reply: "", suggestions: [], repaired: [], issues: [], charged: 0,
-        error: `${why} Your credits are back. Try again.`,
+        error: `${why} ${giveBackNote} Try again.`,
       };
     }
     send(record("DONE", JSON.stringify(result)));
@@ -419,16 +461,21 @@ async function makePlan({
   currentPage: string | null;
   send: (text: string) => void;
 }): Promise<Plan | null> {
-  const planner = modelFor("plan") ?? modelFor("generate");
-  if (!planner) return null;
+  const planners = modelsFor("plan");
+  if (!planners.length) return null;
   send(record("PLANNING"));
   const lenses = newLenses();
   const started = Date.now();
+  let planner = planners[0];
   try {
     // Streamed with a short budget: if the planner is slow, use the complete
-    // directions it managed to write instead of waiting.
-    const result = await streamOnce({
-      model: planner,
+    // directions it managed to write instead of waiting. If one model fails
+    // before writing anything, the next one in the chain gets a go.
+    let result: StreamResult | null = null;
+    for (const candidate of planners) {
+      planner = candidate;
+      result = await streamOnce({
+        model: candidate,
       system: await planSystemPrompt(),
       prompt: planPrompt({
         message,
@@ -438,11 +485,14 @@ async function makePlan({
         currentPage,
         lenses,
       }),
-      maxOutputTokens: 3500,
-      limits: { first: 30_000, stall: 20_000, total: 50_000 },
-      onDelta: () => {},
-    });
-    if (result.error) throw result.error;
+        maxOutputTokens: 3500,
+        limits: { first: 30_000, stall: 20_000, total: 50_000 },
+        onDelta: () => {},
+      });
+      if (!result.error || result.text) break;
+      console.warn(`generate: planner ${candidate.id} failed: ${reason(result.error)}`);
+    }
+    if (!result || (result.error && !result.text)) throw result?.error ?? new Error("No planner answered.");
     if (result.stopped) console.warn(`generate: planner ${result.stopped} Using what it wrote (${result.text.length} chars).`);
     const plan = parsePlan(result.text, lenses);
     if (!plan) {
@@ -478,7 +528,7 @@ async function finishTurn({
   currentPage,
   message,
   charged,
-  fixer,
+  fixers,
   send,
 }: {
   site: Site;
@@ -486,7 +536,7 @@ async function finishTurn({
   currentPage: string | null;
   message: string;
   charged: number;
-  fixer: ReturnType<typeof modelFor>;
+  fixers: ModelChoice[];
   send: (text: string) => void;
 }): Promise<FinalResult> {
   const store = sites();
@@ -529,16 +579,28 @@ async function finishTurn({
   let checked = checkPage(page, brief);
   let problems = [...failedEdits, ...checked.issues];
   const repaired: string[] = [];
-  if (problems.length && fixer) {
+  if (problems.length && fixers.length) {
     send(record("STATUS", `Fixing ${problems.length === 1 ? "a small problem" : `${problems.length} small problems`}`));
     try {
-      const fix = await generateText({
-        model: fixer.model,
-        instructions: { role: "system", content: await systemPrompt(), providerOptions: CACHE },
-        prompt: repairPrompt({ page: checked.html, problems, brief }),
-        maxOutputTokens: 6000,
-        timeout: 60_000,
-      });
+      // The first model that answers does the repair; a busy one is skipped.
+      let fix: Awaited<ReturnType<typeof generateText>> | null = null;
+      for (const fixer of fixers) {
+        try {
+          fix = await generateText({
+            model: fixer.model,
+            maxRetries: 0,
+            providerOptions: providerOptionsFor(fixer.id),
+            instructions: { role: "system", content: await systemPrompt(), providerOptions: CACHE },
+            prompt: repairPrompt({ page: checked.html, problems, brief }),
+            maxOutputTokens: 6000,
+            timeout: 60_000,
+          });
+          break;
+        } catch (error) {
+          console.warn(`generate: repair with ${fixer.id} failed: ${reason(error)}`);
+        }
+      }
+      if (!fix) throw new Error("no model could repair the page");
       const fixed = parseOutput(fix.text);
       if (fixed.edits.length) {
         const applied = applyEdits(checked.html, fixed.edits);

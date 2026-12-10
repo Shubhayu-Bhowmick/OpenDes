@@ -1,5 +1,6 @@
 import { Hero } from "@/components/landing/hero";
 import { Nav } from "@/components/landing/nav";
+import { betaMode } from "@/lib/llm/models";
 import {
   ExamplesPanel,
   Features,
@@ -12,6 +13,8 @@ import {
 } from "@/components/landing/sections";
 
 export default function Home() {
+  // Set at build time: OPENDES_BETA=1 lets visitors build straight away.
+  const beta = betaMode();
   return (
     <>
       <a
@@ -20,16 +23,16 @@ export default function Home() {
       >
         Skip to content
       </a>
-      <Nav />
+      <Nav beta={beta} />
       <main id="main">
-        <Hero />
+        <Hero beta={beta} />
         <ExamplesPanel />
         <HowItWorks />
         <Features />
         <PriceQuestion />
         <Rates />
-        <Questions />
-        <FinalCta />
+        <Questions beta={beta} />
+        <FinalCta beta={beta} />
       </main>
       <SiteFooter />
     </>

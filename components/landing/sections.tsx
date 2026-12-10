@@ -407,7 +407,12 @@ const QUESTIONS = [
   ["How is OpenDes different from Lovable or v0?", "They're great tools for building apps, and they charge a monthly plan. OpenDes only makes websites for businesses, has no monthly plan, and plans a design direction for each business before it writes any code, so two dentists in the same city don't get the same site."],
 ] as const;
 
-export function Questions() {
+const BETA_QUESTION = [
+  "What is the free beta?",
+  "A free preview of how OpenDes designs. It runs on Gemini Flash instead of the model paid sites use, so pages are simpler, but you get the same design process: three art directions, one picked, a page written from scratch. You get a few new designs and plenty of changes each day, with no sign-up.",
+] as const;
+
+export function Questions({ beta = false }: { beta?: boolean }) {
   return (
     <section id="faq" aria-labelledby="faq-title" className="border-t border-line py-28 sm:py-36">
       <div className={`${wrap} grid gap-14 lg:grid-cols-12`}>
@@ -415,7 +420,7 @@ export function Questions() {
           <Heading id="faq-title" title="Questions." />
         </div>
         <div className="lg:col-span-7">
-          <Faq items={QUESTIONS} />
+          <Faq items={beta ? [BETA_QUESTION, ...QUESTIONS] : QUESTIONS} />
         </div>
       </div>
     </section>
@@ -424,7 +429,7 @@ export function Questions() {
 
 /* ---------- Closing call to action ---------- */
 
-export function FinalCta() {
+export function FinalCta({ beta = false }: { beta?: boolean }) {
   return (
     <section aria-labelledby="cta-title" className="px-3 pb-3 sm:px-5 sm:pb-5">
       <div className="relative isolate mx-auto max-w-[1280px] overflow-hidden rounded-[34px] border border-line px-6 pb-36 pt-28 text-center">
@@ -434,7 +439,9 @@ export function FinalCta() {
             Your website is one message away.
           </h2>
           <p className="mt-4 text-[1.1rem] text-fg-muted">
-            Tell us about your business. We&apos;ll build it first when OpenDes opens.
+            {beta
+              ? "Tell us about your business and watch the free beta design it, right now."
+              : "Tell us about your business. We'll build it first when OpenDes opens."}
           </p>
           <div className="mt-9">
             <StartButton>Write your message</StartButton>
