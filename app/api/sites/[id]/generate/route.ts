@@ -284,7 +284,7 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
             model: writer,
             system,
             prompt,
-            maxOutputTokens: action === "edit" ? 8000 : 16000,
+            maxOutputTokens: action === "edit" ? 8000 : 32000,
             limits: action === "edit" ? TIMEOUT.edit : TIMEOUT.page,
             onDelta: (delta, all) => {
               send(delta.replaceAll(RS, ""));
@@ -295,12 +295,18 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
             },
           });
           text = result.text;
-          if (result.stopped) {
+          const unfinished = action !== "edit" && pageUnfinished(text);
+          if (result.stopped && !unfinished) {
             console.error(`generate: stopped: ${result.stopped} (${text.length} chars written)`);
             throw new TurnError(result.stopped);
           }
-          if (!result.error) {
-            if (result.finish === "length") console.warn("generate: hit the output limit; the page may be cut off");
+          if (!result.error || unfinished) {
+            if (unfinished) {
+              console.warn(
+                `generate: page unfinished after ${text.length} chars (${result.stopped ?? `finish ${result.finish}`}); asking the AI to continue`,
+              );
+              text = await continuePage({ writer, system, text, send });
+            }
             break;
           }
           const wait = text ? null : retryDelay(result.error, attempt);
@@ -338,6 +344,65 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
   return new Response(stream.pipeThrough(new TextEncoderStream()), {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
   });
+}
+
+/** A full page was started but never closed, so it was cut off somewhere. */
+function pageUnfinished(text: string) {
+  const parsed = parseOutput(text);
+  return parsed.page !== null && !parsed.pageDone && !/<\/html>/i.test(parsed.page);
+}
+
+/** Drops any start of `next` that repeats the end of `text`. */
+function stitch(text: string, next: string) {
+  const cleaned = next.replace(/^\s*```[a-z]*\s*/i, "").replace(/^\s*<page>\s*/i, "");
+  for (let n = Math.min(400, cleaned.length, text.length); n >= 12; n--) {
+    if (text.endsWith(cleaned.slice(0, n))) return text + cleaned.slice(n);
+  }
+  return text + cleaned;
+}
+
+/**
+ * The model ran out of room (or time) partway through the page. Ask it to
+ * carry on from the exact character it stopped at, up to twice, streaming
+ * the rest into the same preview.
+ */
+async function continuePage({
+  writer,
+  system,
+  text,
+  send,
+}: {
+  writer: NonNullable<ReturnType<typeof modelFor>>;
+  system: string;
+  text: string;
+  send: (text: string) => void;
+}) {
+  let out = text;
+  for (let round = 1; round <= 2 && pageUnfinished(out); round++) {
+    send(record("NOTICE", "The page is long, so the AI is finishing the rest…"));
+    const result = await streamOnce({
+      model: writer,
+      system,
+      prompt: [
+        "You were writing this response and it was cut off partway through the page. Everything written so far:",
+        `<written>\n${out}\n</written>`,
+        "Continue from the exact character where it stops. Do not repeat anything already written and do not start over. Write only the rest of the HTML, close every open element, end the document with </html>, then write </page> and the <suggestions> block.",
+      ].join("\n\n"),
+      maxOutputTokens: 24000,
+      limits: TIMEOUT.page,
+      onDelta: () => {},
+    });
+    if (result.error && !result.text) {
+      console.error(`generate: continuation failed: ${reason(result.error)}`);
+      break;
+    }
+    const before = out.length;
+    out = stitch(out, result.text);
+    send(out.slice(before).replaceAll(RS, ""));
+    console.info(`generate: continuation ${round} added ${out.length - before} chars`);
+  }
+  send(record("NOTICE", ""));
+  return out;
 }
 
 /** Art direction: three directions, one drawn. Never fatal: without a plan the builder still designs. */
@@ -438,8 +503,12 @@ async function finishTurn({
   let failedEdits: string[] = [];
   if (parsed.page && parsed.pageDone) {
     page = parsed.page;
+  } else if (parsed.page && !parsed.pageDone && /<\/html>/i.test(parsed.page)) {
+    // The document is complete; only our closing </page> tag is missing.
+    const end = parsed.page.toLowerCase().lastIndexOf("</html>") + "</html>".length;
+    page = parsed.page.slice(0, end);
   } else if (parsed.page && !parsed.pageDone) {
-    return base({ ok: false, error: "The page was cut off before it finished. Your credits are back. Try again." });
+    return base({ ok: false, error: "The page was cut off before it finished, even after asking the AI to continue. Your credits are back. Try again." });
   } else if (parsed.edits.length && currentPage) {
     const applied = applyEdits(currentPage, parsed.edits);
     page = applied.html;
