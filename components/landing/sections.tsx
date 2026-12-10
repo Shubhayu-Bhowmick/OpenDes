@@ -16,6 +16,7 @@ import { Suspense } from "react";
 import { CHECKED_ON, COMPETITORS } from "@/lib/billing/compare";
 import { CREDIT_COST, INR_PER, PRICE_BOOK, WELCOME_CREDITS, formatPrice, fromUsd, packName, type Currency } from "@/lib/billing/plans";
 import { visitorCurrency } from "@/lib/geo";
+import { DISCORD_URL } from "@/lib/community";
 import { Faq } from "./faq";
 import { StartButton } from "./start-button";
 
@@ -409,7 +410,7 @@ const QUESTIONS = [
 
 const BETA_QUESTION = [
   "What is the free beta?",
-  "A free preview of how OpenDes designs. It runs on Gemini Flash instead of the model paid sites use, so pages are simpler, but you get the same design process: three art directions, one picked, a page written from scratch. You get a few new designs and plenty of changes each day, with no sign-up.",
+  "A free preview of how OpenDes designs. It runs on Gemini Flash instead of the model paid sites use, so pages are simpler, but you get the same design process: three art directions, one picked, a page written from scratch. Sign in with Google and you get a few new designs and plenty of changes each day. Tell us what you think on our Discord.",
 ] as const;
 
 export function Questions({ beta = false }: { beta?: boolean }) {
@@ -422,6 +423,47 @@ export function Questions({ beta = false }: { beta?: boolean }) {
         <div className="lg:col-span-7">
           <Faq items={beta ? [BETA_QUESTION, ...QUESTIONS] : QUESTIONS} />
         </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- Community (free beta) ---------- */
+
+const ASKS = [
+  ["Show what you built", "Post your site. We look at every one, and the best ones shape what OpenDes learns next."],
+  ["Tell us what broke", "A page that came out wrong, a change that didn't land. Screenshots help us fix it fast."],
+  ["Ask for what's missing", "A language, a section, a kind of business we don't handle well yet. The beta is when to ask."],
+] as const;
+
+export function Community() {
+  return (
+    <section id="community" aria-labelledby="community-title" className="border-t border-line py-28 sm:py-36">
+      <div className={`${wrap} grid gap-12 lg:grid-cols-12 lg:gap-14`}>
+        <div className="lg:col-span-5">
+          <Heading
+            id="community-title"
+            title="Help shape OpenDes."
+            lead="The beta is where we find out what OpenDes gets wrong. Our Discord is where you tell us, and where new things show up first."
+          />
+          <a
+            href={DISCORD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-9 inline-flex items-center gap-2.5 rounded-full bg-[#5865F2] px-6 py-3 text-[1rem] font-semibold text-white transition-[background-color,transform] duration-200 hover:bg-[#4752e0] active:scale-[0.97]"
+          >
+            <MessagesSquare className="size-[18px]" aria-hidden="true" />
+            Join the Discord
+          </a>
+        </div>
+        <ul className="divide-y divide-line border-y border-line lg:col-span-6 lg:col-start-7">
+          {ASKS.map(([title, body]) => (
+            <li key={title} className="grid gap-1.5 py-6 sm:grid-cols-[13rem_1fr] sm:gap-6">
+              <p className="text-[1.0625rem] font-medium text-fg">{title}</p>
+              <p className="text-[15.5px] leading-relaxed text-fg-muted">{body}</p>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
@@ -452,11 +494,18 @@ export function FinalCta({ beta = false }: { beta?: boolean }) {
   );
 }
 
-export function SiteFooter() {
+export function SiteFooter({ beta = false }: { beta?: boolean }) {
   return (
     <footer className={`${wrap} flex flex-col items-start justify-between gap-4 py-10 sm:flex-row sm:items-center`}>
       <Wordmark />
-      <p className="text-[14px] text-fg-subtle">© 2026 OpenDes. Made in India.</p>
+      <div className="flex items-center gap-5 text-[14px] text-fg-subtle">
+        {beta ? (
+          <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-fg">
+            Discord
+          </a>
+        ) : null}
+        <p>© 2026 OpenDes. Made in India.</p>
+      </div>
     </footer>
   );
 }

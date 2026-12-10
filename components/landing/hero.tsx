@@ -19,7 +19,7 @@ export function Hero({ beta = false }: { beta?: boolean }) {
           style={d(0)}
           className="rise group inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] py-1.5 pl-4 pr-3 text-[14px] text-fg-muted backdrop-blur-md transition-colors duration-300 hover:border-white/20 hover:text-fg"
         >
-          {beta ? "Free beta: try it now, no sign-up" : "Your first site is free. No monthly bill."}
+          {beta ? "The free beta is open. Try it now" : "Your first site is free. No monthly bill."}
           <ChevronRight
             aria-hidden="true"
             className="size-4 transition-transform duration-300 group-hover:translate-x-0.5"

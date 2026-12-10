@@ -9,6 +9,7 @@ import {
   HowItWorks,
   PriceQuestion,
   Questions,
+  Community,
   Rates,
   SiteFooter,
 } from "@/components/landing/sections";
@@ -24,7 +25,7 @@ export default function Home() {
       >
         Skip to content
       </a>
-      <Nav beta={beta} signIn={authEnabled()} />
+      <Nav beta={beta} signIn={beta && authEnabled()} />
       <main id="main">
         <Hero beta={beta} />
         <ExamplesPanel />
@@ -33,9 +34,10 @@ export default function Home() {
         <PriceQuestion />
         <Rates />
         <Questions beta={beta} />
+        {beta ? <Community /> : null}
         <FinalCta beta={beta} />
       </main>
-      <SiteFooter />
+      <SiteFooter beta={beta} />
     </>
   );
 }

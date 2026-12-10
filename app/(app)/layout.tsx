@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Sidebar } from "@/components/app/sidebar";
 import { Account, AccountSkeleton } from "@/components/auth/account";
+import { BuilderGate } from "@/components/auth/builder-gate";
+import { betaMode } from "@/lib/llm/models";
 
 export const metadata: Metadata = {
   title: "OpenDes",
@@ -11,7 +13,11 @@ export const metadata: Metadata = {
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-[100svh] bg-bg">
+      <Suspense fallback={null}>
+        <BuilderGate />
+      </Suspense>
       <Sidebar
+        beta={betaMode()}
         account={
           <Suspense fallback={<AccountSkeleton />}>
             <Account />

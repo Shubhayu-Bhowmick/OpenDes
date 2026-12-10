@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { LogoMark, Wordmark } from "@/components/brand/logo";
 import { WELCOME_CREDITS } from "@/lib/billing/plans";
+import { DISCORD_URL } from "@/lib/community";
 
 type Item = { label: string; icon: LucideIcon; href?: string };
 
@@ -77,7 +78,9 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function SidebarBody({ onNavigate, account }: { onNavigate?: () => void; account: ReactNode }) {
+type BodyProps = { onNavigate?: () => void; account: ReactNode; beta: boolean };
+
+function SidebarBody({ onNavigate, account, beta }: BodyProps) {
   return (
     <div className="flex h-full flex-col gap-6 p-3">
       <div className="px-2 pt-2">
@@ -103,11 +106,30 @@ function SidebarBody({ onNavigate, account }: { onNavigate?: () => void; account
             aria-hidden="true"
             className="absolute -bottom-10 -right-6 size-32 rounded-full bg-kesar/30 blur-2xl"
           />
-          <p className="relative text-[15px] font-semibold">No monthly bill</p>
-          <p className="relative mt-1 text-[13.5px] leading-snug text-fg-muted">
-            Building and publishing are free, with {WELCOME_CREDITS} credits to start. Buy more only when you need
-            them; they never expire.
-          </p>
+          {beta ? (
+            <>
+              <p className="relative text-[15px] font-semibold">You&apos;re in the free beta</p>
+              <p className="relative mt-1 text-[13.5px] leading-snug text-fg-muted">
+                Tell us what worked and what didn&apos;t. Every report makes the next version better.
+              </p>
+              <a
+                href={DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="relative mt-3 inline-flex rounded-full bg-[#5865F2] px-3.5 py-1.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#4752e0]"
+              >
+                Join the Discord
+              </a>
+            </>
+          ) : (
+            <>
+              <p className="relative text-[15px] font-semibold">No monthly bill</p>
+              <p className="relative mt-1 text-[13.5px] leading-snug text-fg-muted">
+                Building and publishing are free, with {WELCOME_CREDITS} credits to start. Buy more only when you need
+                them; they never expire.
+              </p>
+            </>
+          )}
         </div>
         {account}
       </div>
@@ -115,14 +137,14 @@ function SidebarBody({ onNavigate, account }: { onNavigate?: () => void; account
   );
 }
 
-export function Sidebar({ account }: { account: ReactNode }) {
+export function Sidebar({ account, beta = false }: { account: ReactNode; beta?: boolean }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
       {/* Desktop */}
       <aside className="sticky top-0 hidden h-[100svh] w-[264px] shrink-0 lg:block">
-        <SidebarBody account={account} />
+        <SidebarBody account={account} beta={beta} />
       </aside>
 
       {/* Mobile top bar and drawer */}
@@ -166,7 +188,7 @@ export function Sidebar({ account }: { account: ReactNode }) {
               >
                 <X className="size-5" aria-hidden="true" />
               </button>
-              <SidebarBody onNavigate={() => setOpen(false)} account={account} />
+              <SidebarBody onNavigate={() => setOpen(false)} account={account} beta={beta} />
             </m.aside>
           </div>
         ) : null}

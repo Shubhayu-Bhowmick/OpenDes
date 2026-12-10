@@ -1,6 +1,8 @@
 "use server";
 
 import { betaMode } from "@/lib/llm/models";
+import { NOT_OPEN_YET, canBuild } from "@/lib/auth/access";
+import { currentUser } from "@/lib/auth/session";
 import { betaDesignsUsedUp, betaLimits, usageStore } from "@/lib/store/usage";
 import { updateTag } from "next/cache";
 import { publishDraft } from "@/lib/sites/publish";
@@ -18,6 +20,7 @@ export async function createSite(message: string, language: Language): Promise<C
   try {
     const owner = await ensureOwnerId();
     if (!owner) return { ok: false, error: "Sign in with Google to build your site.", signIn: true };
+    if (!canBuild(await currentUser())) return { ok: false, error: NOT_OPEN_YET };
     // In the free beta, say so before making a site that can't be designed today.
     if (betaMode()) {
       const limit = betaLimits().design;

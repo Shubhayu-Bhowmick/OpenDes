@@ -9,6 +9,8 @@ import { betaMode, modelFor, modelLabel, modelsFor, providerOptionsFor, type Mod
 import { loadPlaybook, pickPlaybook } from "@/lib/llm/playbooks";
 import { createPrompt, editPrompt, LANGUAGE, repairPrompt, systemPrompt } from "@/lib/llm/prompt";
 import { readOwnerId } from "@/lib/owner";
+import { NOT_OPEN_YET, canBuild, isTeam } from "@/lib/auth/access";
+import { currentUser } from "@/lib/auth/session";
 import { checkPage } from "@/lib/site/check";
 import { finalizeHtml, stripCompiledCss } from "@/lib/site/finalize";
 import { directionBrief, newLenses, parsePlan, planPrompt, planSystemPrompt, type Plan } from "@/lib/llm/direction";
@@ -55,8 +57,9 @@ function reason(error: unknown): string {
   const status = e?.statusCode;
   const detail = providerMessage(e) || e?.message || String(error);
   const url = String((e as { url?: string } | null)?.url ?? "");
-  const who = url.includes("anthropic") ? "Anthropic" : url.includes("googleapis") ? "Gemini" : url.includes("openrouter") ? "OpenRouter" : "The AI provider";
-  const keyName = who === "Anthropic" ? "ANTHROPIC_API_KEY" : who === "Gemini" ? "GEMINI_API_KEY" : who === "OpenRouter" ? "OPENROUTER_API_KEY" : "the AI key";
+  const who = url.includes("anthropic") ? "Anthropic" : url.includes("googleapis") ? "Gemini" : url.includes("openrouter") ? "OpenRouter" : url.includes("openai.com") ? "OpenAI" : "The AI provider";
+  const keys: Record<string, string> = { Anthropic: "ANTHROPIC_API_KEY", Gemini: "GEMINI_API_KEY", OpenRouter: "OPENROUTER_API_KEY", OpenAI: "OPENAI_API_KEY" };
+  const keyName = keys[who] ?? "the AI key";
   if (status === 401 || status === 403) return `The AI key was rejected (${status}). Check ${keyName} in .env.local. ${detail}`.trim();
   if (status === 429) {
     if (betaMode()) return `The free beta is busy right now (${who}'s rate limit). Wait a minute and try again.`;
@@ -188,6 +191,8 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
 
   const [owner, site] = await Promise.all([readOwnerId(), store.getSite(id)]);
   if (!owner) return fail(401, "You've been signed out. Sign in again to keep building.");
+  const user = await currentUser();
+  if (!canBuild(user)) return fail(403, NOT_OPEN_YET);
   if (!site || site.ownerId !== owner) return fail(404, "Site not found.");
 
   const body = (await request.json().catch(() => null)) as { message?: unknown; resume?: unknown } | null;
@@ -232,7 +237,7 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
       );
     }
     usedAllowance = kind;
-  } else if (writer) {
+  } else if (writer && !isTeam(user)) {
     const spend = await spendCredits(owner, action);
     if (!spend.ok) {
       return fail(402, `You need ${spend.needed} credits for this and have ${spend.balance}.`);

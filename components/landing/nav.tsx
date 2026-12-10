@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { m } from "motion/react";
 import { Wordmark } from "@/components/brand/logo";
 import { sendPrompt } from "@/components/composer/prompt-bus";
+import { DISCORD_URL } from "@/lib/community";
 
 const LINKS = [
   { href: "#examples", label: "Examples" },
@@ -54,10 +55,20 @@ export function Nav({
           </ul>
         </nav>
         <div className="flex items-center gap-1.5">
+          {beta ? (
+            <a
+              href={DISCORD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden rounded-full px-3.5 py-2 text-[15px] text-fg-muted transition-colors duration-300 hover:bg-white/[0.06] hover:text-fg sm:inline-block"
+            >
+              Discord
+            </a>
+          ) : null}
           {signIn ? (
             <a
               href="/sign-in?next=/dashboard"
-              className="rounded-full px-3.5 py-2 text-[15px] text-fg-muted transition-colors duration-300 hover:bg-white/[0.06] hover:text-fg"
+              className="hidden whitespace-nowrap rounded-full px-3.5 py-2 text-[15px] sm:inline-block text-fg-muted transition-colors duration-300 hover:bg-white/[0.06] hover:text-fg"
             >
               Sign in
             </a>
@@ -70,7 +81,7 @@ export function Nav({
                 beta ? { scroll: true } : { action: "email", scroll: true },
               )
             }
-            className="rounded-full bg-fg px-4 py-2 text-[15px] font-semibold text-bg transition-colors duration-300 hover:bg-white"
+            className="whitespace-nowrap rounded-full bg-fg px-4 py-2 text-[15px] font-semibold text-bg transition-colors duration-300 hover:bg-white"
           >
             {beta ? "Try the free beta" : "Join the waitlist"}
           </m.button>

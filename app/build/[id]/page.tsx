@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { authEnabled } from "@/lib/auth/session";
+import { authEnabled, currentUser } from "@/lib/auth/session";
+import { canBuild } from "@/lib/auth/access";
 import { Builder, BuilderSkeleton } from "@/components/builder/builder";
 import { getBillingState } from "@/app/actions/billing";
 import { modelFor } from "@/lib/llm/models";
@@ -26,6 +27,7 @@ async function BuilderLoader({
   const [owner, site] = await Promise.all([readOwnerId(), store.getSite(id)]);
   // A session that ran out since the last visit: sign in again, then come back.
   if (!owner && authEnabled()) redirect(`/sign-in?next=${encodeURIComponent(`/build/${id}`)}`);
+  if (!canBuild(await currentUser())) redirect("/not-yet");
   if (!site || !owner || site.ownerId !== owner) notFound();
   const [messages, billing] = await Promise.all([store.getMessages(id), getBillingState()]);
 

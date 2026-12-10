@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { customAlphabet } from "nanoid";
 import { z } from "zod";
 import { betaMode, modelFor, modelLabel } from "@/lib/llm/models";
+import { isTeam } from "@/lib/auth/access";
+import { currentUser } from "@/lib/auth/session";
 import { betaLimits, usageStore } from "@/lib/store/usage";
 import { creditBalance, creditsEnforced } from "@/lib/billing/credits";
 import { PRICE_BOOK, formatPrice, packName, payuAmount, type Currency, type Pack } from "@/lib/billing/plans";
@@ -27,7 +29,8 @@ export type BillingState = {
 
 export async function getBillingState(): Promise<BillingState> {
   const owner = await readOwnerId();
-  const enforced = creditsEnforced();
+  // The team builds without credits.
+  const enforced = creditsEnforced() && !isTeam(await currentUser());
   const currency = await visitorCurrency();
   return {
     currency,
