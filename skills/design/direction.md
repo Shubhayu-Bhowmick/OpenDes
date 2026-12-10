@@ -39,7 +39,7 @@ Make one direction around 0.7 to 0.8, one around 0.4 to 0.5, one at 0.25 or belo
 If the owner named a style, colour, mood or reference, every direction honours it. Their words beat your taste. If they asked for a redesign, none of the three may resemble the current page.
 
 ## Output
-Return only this JSON inside <directions> tags, nothing else:
+Be brief: each field one or two sentences (composition up to three), the whole answer under 600 words. Start writing the JSON immediately, with no thinking out loud before it. Return only this JSON inside <directions> tags, nothing else:
 
 <directions>
 {"read": "...", "rut": "...", "directions": [

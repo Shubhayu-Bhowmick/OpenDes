@@ -65,6 +65,7 @@ type Run = {
   status: string | null;
   planning: boolean;
   plan: PlanSummary | null;
+  notice: string | null;
 };
 
 type Stage = { label: string; detail: string };
@@ -268,6 +269,11 @@ function RunCard({ run }: { run: Run }) {
         })}
       </ol>
 
+      {run.notice ? (
+        <p role="status" className="mt-3 rounded-[10px] bg-haldi/10 px-3 py-2 text-[13px] text-haldi">
+          {run.notice}
+        </p>
+      ) : null}
       {run.reply ? <p className="mt-3 border-t border-line pt-3 text-[14px] text-fg-muted">{run.reply}</p> : null}
     </m.div>
   );
@@ -359,6 +365,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
         status: null,
         planning: false,
         plan: null,
+        notice: null,
       });
       let final: FinalResult | null = null;
       // If nothing arrives for 2 minutes, stop waiting and say so.
@@ -403,6 +410,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
               edits: parsed.edits.length,
               status: parts.status,
               planning: parts.planning,
+              notice: parts.notice,
               plan: parts.plan ? (safeParse(parts.plan) as PlanSummary | null) : null,
             },
           );

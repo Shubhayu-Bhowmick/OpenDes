@@ -30,16 +30,124 @@ const TIMEOUT = {
   edit: { first: 60_000, stall: 45_000, total: 120_000 },
 };
 
+type ApiError = {
+  message?: string;
+  statusCode?: number;
+  responseBody?: string;
+  responseHeaders?: Record<string, string>;
+  name?: string;
+};
+
+/** Anthropic's own error message, when there is one. */
+function providerMessage(e: ApiError | null) {
+  try {
+    const body = JSON.parse(e?.responseBody ?? "") as { error?: { message?: string } };
+    return body.error?.message ?? "";
+  } catch {
+    return e?.responseBody?.slice(0, 200) ?? "";
+  }
+}
+
 /** A short, readable reason for the terminal and the owner. */
 function reason(error: unknown): string {
-  const e = error as { message?: string; statusCode?: number; responseBody?: string; name?: string } | null;
-  const body = e?.responseBody ? ` ${e.responseBody.slice(0, 300)}` : "";
-  const text = `${e?.statusCode ? `HTTP ${e.statusCode}: ` : ""}${e?.message ?? String(error)}${body}`;
-  if (/timeout|timed out|aborted/i.test(text)) return "The AI took too long to answer.";
-  if (e?.statusCode === 401 || /api.key|authentication|x-api-key/i.test(text)) return "The AI key was rejected. Check ANTHROPIC_API_KEY in .env.local.";
-  if (e?.statusCode === 404 || /not.found|model/i.test(text)) return `The AI model wasn't found. ${text.slice(0, 160)}`;
-  if (e?.statusCode === 429 || /rate.limit|overloaded|credit balance/i.test(text)) return `The AI service is busy or out of credit. ${text.slice(0, 160)}`;
-  return text.slice(0, 200);
+  const e = (error ?? null) as ApiError | null;
+  const status = e?.statusCode;
+  const detail = providerMessage(e) || e?.message || String(error);
+  if (status === 401 || status === 403) return `The AI key was rejected (${status}). Check ANTHROPIC_API_KEY in .env.local. ${detail}`.trim();
+  if (status === 429) return `Anthropic's rate limit for your account was hit: ${detail} Check your limits in the Anthropic Console (Settings, Limits).`;
+  if (status === 529 || /overloaded/i.test(detail)) return "Anthropic's servers are overloaded right now.";
+  if (status === 400 && /credit balance/i.test(detail)) return "Your Anthropic account is out of API credit. Add credit in the Anthropic Console (Billing).";
+  if (status === 404) return `The AI model wasn't found: ${detail}`;
+  if (status) return `The AI service returned an error (${status}): ${detail}`.slice(0, 300);
+  if (/timeout|timed out|aborted/i.test(detail)) return "The AI took too long to answer.";
+  return detail.slice(0, 300);
+}
+
+const RETRYABLE = new Set([429, 500, 502, 503, 504, 529]);
+
+/** Seconds to wait before retrying, or null when retrying won't help. */
+function retryDelay(error: unknown, attempt: number): number | null {
+  const e = (error ?? null) as ApiError | null;
+  if (!e?.statusCode || !RETRYABLE.has(e.statusCode)) return null;
+  const header = Number(e.responseHeaders?.["retry-after"] ?? NaN);
+  const seconds = Number.isFinite(header) ? header : [8, 20][attempt] ?? 20;
+  return seconds <= 45 ? Math.max(1, Math.ceil(seconds)) : null;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type StreamResult = { text: string; error: unknown; stopped: string | null; outputTokens: number | null; finish: string | null };
+
+/**
+ * One streamed model call with our own timers and no hidden retries (the
+ * SDK would otherwise retry for up to a minute at a time, silently).
+ */
+async function streamOnce({
+  model,
+  system,
+  prompt,
+  maxOutputTokens,
+  limits,
+  onDelta,
+}: {
+  model: NonNullable<ReturnType<typeof modelFor>>;
+  system: string;
+  prompt: string;
+  maxOutputTokens: number;
+  limits: { first: number; stall: number; total: number };
+  onDelta: (delta: string, text: string) => void;
+}): Promise<StreamResult> {
+  const abort = new AbortController();
+  let stopped: string | null = null;
+  let error: unknown = null;
+  const stopAfter = (ms: number, why: string) =>
+    setTimeout(() => {
+      stopped = why;
+      abort.abort();
+    }, ms);
+  const total = stopAfter(limits.total, `The AI didn't finish within ${Math.round(limits.total / 60_000)} minutes.`);
+  let idle = stopAfter(limits.first, `The AI didn't start answering within ${limits.first / 1000} seconds.`);
+  const started = Date.now();
+  let text = "";
+  const response = streamText({
+    model: model.model,
+    abortSignal: abort.signal,
+    maxRetries: 0,
+    onError: ({ error: e }) => {
+      error = e;
+    },
+    instructions: { role: "system", content: system, providerOptions: CACHE },
+    prompt,
+    maxOutputTokens,
+  });
+  try {
+    for await (const delta of response.textStream) {
+      clearTimeout(idle);
+      idle = stopAfter(limits.stall, `The AI stopped writing for ${limits.stall / 1000} seconds.`);
+      if (!text) console.info(`generate: ${model.id} first token after ${((Date.now() - started) / 1000).toFixed(1)}s`);
+      text += delta;
+      onDelta(delta, text);
+    }
+  } catch (e) {
+    error ??= e;
+  } finally {
+    clearTimeout(idle);
+    clearTimeout(total);
+  }
+  let outputTokens: number | null = null;
+  let finish: string | null = null;
+  if (!error && !stopped) {
+    outputTokens = (await Promise.resolve(response.usage).catch(() => null))?.outputTokens ?? null;
+    finish = (await Promise.resolve(response.finishReason).catch(() => null)) ?? null;
+    const headers = (await Promise.resolve(response.response).catch(() => null))?.headers ?? {};
+    const left = headers["anthropic-ratelimit-output-tokens-remaining"];
+    const limit = headers["anthropic-ratelimit-output-tokens-limit"];
+    console.info(
+      `generate: ${model.id} done in ${((Date.now() - started) / 1000).toFixed(0)}s, ${text.length} chars, ${outputTokens ?? "?"} output tokens, finish ${finish ?? "?"}` +
+        (limit ? `, output-token limit ${left}/${limit} per minute left` : ""),
+    );
+  }
+  return { text, error, stopped, outputTokens, finish };
 }
 
 /** A failure already explained in words the owner can read. */
@@ -157,65 +265,51 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
           action === "edit" ? null : await makePlan({ site, message, playbook, currentPage: editing ? currentPage : null, send });
         const direction = plan ? directionBrief(plan) : null;
         alternates = plan ? plan.directions.filter((_, i) => i !== plan.chosen).map((d) => ({ name: d.name, idea: d.idea })) : [];
-        const started = Date.now();
-        let streamError: unknown = null;
-        const limits = action === "edit" ? TIMEOUT.edit : TIMEOUT.page;
-        const abort = new AbortController();
-        let stopped: string | null = null;
-        const stopAfter = (ms: number, why: string) =>
-          setTimeout(() => {
-            stopped = why;
-            abort.abort();
-          }, ms);
-        const total = stopAfter(limits.total, `The AI didn't finish within ${limits.total / 60_000 > 1 ? `${Math.round(limits.total / 60_000)} minutes` : "2 minutes"}.`);
-        let idle = stopAfter(limits.first, `The AI didn't start answering within ${limits.first / 1000} seconds.`);
+        const prompt = editing
+          ? editPrompt({
+              brief: site.brief,
+              page: currentPage!,
+              history: history.slice(0, -1),
+              message,
+              playbook,
+              redesign: action === "redesign",
+              direction,
+            })
+          : createPrompt(message, site.language, playbook, direction);
+        const system = await systemPrompt();
         console.info(`generate: ${action} with ${writer.id}, waiting for the first token`);
-        const response = streamText({
-          model: writer.model,
-          abortSignal: abort.signal,
-          onError: ({ error }) => {
-            streamError = error;
-          },
-          instructions: { role: "system", content: await systemPrompt(), providerOptions: CACHE },
-          prompt: editing
-            ? editPrompt({
-                brief: site.brief,
-                page: currentPage!,
-                history: history.slice(0, -1),
-                message,
-                playbook,
-                redesign: action === "redesign",
-                direction,
-              })
-            : createPrompt(message, site.language, playbook, direction),
-          maxOutputTokens: action === "edit" ? 8000 : 24000,
-        });
-        let nextLog = 0;
-        for await (const delta of response.textStream) {
-          clearTimeout(idle);
-          idle = stopAfter(limits.stall, `The AI stopped writing for ${limits.stall / 1000} seconds.`);
-          if (!text) console.info(`generate: first token after ${((Date.now() - started) / 1000).toFixed(1)}s`);
-          text += delta;
-          send(delta.replaceAll(RS, ""));
-          if (text.length >= nextLog) {
-            if (nextLog) console.info(`generate: ${(text.length / 1000).toFixed(0)} KB after ${((Date.now() - started) / 1000).toFixed(0)}s`);
-            nextLog += 10_000;
+        let nextLog = 10_000;
+        for (let attempt = 0; ; attempt++) {
+          const result = await streamOnce({
+            model: writer,
+            system,
+            prompt,
+            maxOutputTokens: action === "edit" ? 8000 : 16000,
+            limits: action === "edit" ? TIMEOUT.edit : TIMEOUT.page,
+            onDelta: (delta, all) => {
+              send(delta.replaceAll(RS, ""));
+              if (all.length >= nextLog) {
+                console.info(`generate: ${(all.length / 1000).toFixed(0)} KB written`);
+                nextLog += 10_000;
+              }
+            },
+          });
+          text = result.text;
+          if (result.stopped) {
+            console.error(`generate: stopped: ${result.stopped} (${text.length} chars written)`);
+            throw new TurnError(result.stopped);
           }
+          if (!result.error) {
+            if (result.finish === "length") console.warn("generate: hit the output limit; the page may be cut off");
+            break;
+          }
+          const wait = text ? null : retryDelay(result.error, attempt);
+          console.error(`generate: model error (attempt ${attempt + 1}): ${reason(result.error)}`);
+          if (wait === null || attempt >= 2) throw new TurnError(reason(result.error));
+          send(record("NOTICE", `The AI service is busy. Trying again in ${wait}s…`));
+          await sleep(wait * 1000);
+          send(record("NOTICE", ""));
         }
-        clearTimeout(idle);
-        clearTimeout(total);
-        if (stopped) {
-          console.error(`generate: stopped: ${stopped} (${text.length} chars written)`);
-          throw new TurnError(stopped);
-        }
-        if (streamError) {
-          console.error("generate: model error:", reason(streamError));
-          throw new TurnError(reason(streamError));
-        }
-        const usage = await Promise.resolve(response.usage).catch(() => null);
-        console.info(
-          `generate: model done in ${((Date.now() - started) / 1000).toFixed(0)}s, ${text.length} chars, ${usage?.outputTokens ?? "?"} output tokens`,
-        );
       }
 
       result = await finishTurn({ site, text, currentPage, message, charged, fixer, send });
@@ -266,9 +360,11 @@ async function makePlan({
   const lenses = newLenses();
   const started = Date.now();
   try {
-    const result = await generateText({
-      model: planner.model,
-      instructions: { role: "system", content: await planSystemPrompt(), providerOptions: CACHE },
+    // Streamed with a short budget: if the planner is slow, use the complete
+    // directions it managed to write instead of waiting.
+    const result = await streamOnce({
+      model: planner,
+      system: await planSystemPrompt(),
       prompt: planPrompt({
         message,
         brief: site.brief,
@@ -277,12 +373,17 @@ async function makePlan({
         currentPage,
         lenses,
       }),
-      maxOutputTokens: 3000,
-      timeout: 75_000,
+      maxOutputTokens: 3500,
+      limits: { first: 30_000, stall: 20_000, total: 50_000 },
+      onDelta: () => {},
     });
+    if (result.error) throw result.error;
+    if (result.stopped) console.warn(`generate: planner ${result.stopped} Using what it wrote (${result.text.length} chars).`);
     const plan = parsePlan(result.text, lenses);
     if (!plan) {
-      console.error("generate: plan unreadable, building without one");
+      console.error(
+        `generate: plan unreadable (${result.text.length} chars, finish ${result.finish ?? "cut off"}), building without one. Starts: ${JSON.stringify(result.text.slice(0, 160))}`,
+      );
       return null;
     }
     const chosen = plan.directions[plan.chosen];

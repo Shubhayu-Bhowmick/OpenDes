@@ -20,6 +20,7 @@
     \u001ePLANNING\u001e           art direction has started
     \u001ePLAN <json>\u001e        the chosen direction (see PlanSummary)
     \u001eSTATUS <text>\u001e      a phase the builder can show ("Checking the page")
+    \u001eNOTICE <text>\u001e      a temporary note ("busy, trying again"); empty clears it
     \u001eDONE <json>\u001e        the final result (see FinalResult)
 */
 
@@ -89,6 +90,8 @@ export type StreamParts = {
   planning: boolean;
   plan: string | null;
   status: string | null;
+  /** A temporary note for the owner, e.g. "busy, trying again". Empty clears it. */
+  notice: string | null;
   done: string | null;
 };
 
@@ -102,6 +105,7 @@ export function splitStream(text: string): StreamParts {
   let planning = false;
   let plan: string | null = null;
   let status: string | null = null;
+  let notice: string | null = null;
   let done: string | null = null;
   complete.forEach((part, i) => {
     if (i % 2 === 0) {
@@ -111,9 +115,10 @@ export function splitStream(text: string): StreamParts {
     if (part === "PLANNING") planning = true;
     else if (part.startsWith("PLAN ")) plan = part.slice(5);
     else if (part.startsWith("STATUS ")) status = part.slice(7).trim();
+    else if (part === "NOTICE" || part.startsWith("NOTICE ")) notice = part.slice(7).trim() || null;
     else if (part.startsWith("DONE ")) done = part.slice(5);
   });
-  return { model, planning, plan, status, done };
+  return { model, planning, plan, status, notice, done };
 }
 
 /** What the builder shows about the art direction. */

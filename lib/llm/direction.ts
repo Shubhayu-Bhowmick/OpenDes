@@ -164,7 +164,7 @@ export function parsePlan(text: string, lenses: string[], random = Math.random):
   try {
     raw = JSON.parse(json);
   } catch {
-    return null;
+    raw = salvage(body);
   }
   const r = (raw ?? {}) as Record<string, unknown>;
   const directions = (Array.isArray(r.directions) ? r.directions : []).map(cleanDirection).filter((d): d is Direction => d !== null);
@@ -176,6 +176,47 @@ export function parsePlan(text: string, lenses: string[], random = Math.random):
     chosen: sampleDirection(directions.slice(0, 3), 0.3, random),
     lenses,
   };
+}
+
+/**
+ * When the answer was cut off or is slightly broken, recover the directions
+ * that are complete: scan for balanced {...} objects inside the
+ * "directions" array, respecting strings, and keep those that parse.
+ */
+function salvage(body: string): unknown {
+  const read = body.match(/"read"\s*:\s*"((?:[^"\\]|\\.)*)"/)?.[1] ?? "";
+  const rut = body.match(/"rut"\s*:\s*"((?:[^"\\]|\\.)*)"/)?.[1] ?? "";
+  const at = body.indexOf("[", body.indexOf('"directions"'));
+  const directions: unknown[] = [];
+  if (at !== -1) {
+    let depth = 0;
+    let start = -1;
+    let inString = false;
+    for (let i = at + 1; i < body.length; i++) {
+      const ch = body[i];
+      if (inString) {
+        if (ch === "\\") i++;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === "{") {
+        if (depth === 0) start = i;
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0 && start !== -1) {
+          try {
+            directions.push(JSON.parse(body.slice(start, i + 1)));
+          } catch {
+            // skip a broken one
+          }
+          start = -1;
+        }
+      } else if (ch === "]" && depth === 0) break;
+    }
+  }
+  return { read, rut, directions };
 }
 
 export function newLenses() {

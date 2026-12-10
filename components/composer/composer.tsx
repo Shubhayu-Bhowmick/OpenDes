@@ -103,6 +103,8 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
     return () => window.removeEventListener(PROMPT_EVENT, onPrompt);
   }, [variant]);
 
+  const submitting = useRef(false);
+
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (!ready) return;
@@ -110,12 +112,18 @@ export function Composer({ variant }: { variant: "landing" | "app" }) {
       setStep("email");
       return;
     }
-    if (creating) return;
+    // A ref, not state: two quick Enters arrive before the transition starts.
+    if (creating || submitting.current) return;
+    submitting.current = true;
     setAppError(null);
     startCreate(async () => {
       const result = await createSite(text, lang);
-      if (result.ok) router.push(`/build/${result.id}`);
-      else setAppError(result.error);
+      if (result.ok) {
+        router.push(`/build/${result.id}`);
+      } else {
+        submitting.current = false;
+        setAppError(result.error);
+      }
     });
   }
 
