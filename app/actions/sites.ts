@@ -1,7 +1,8 @@
 "use server";
 
 import { updateTag } from "next/cache";
-import { nanoid } from "nanoid";
+import { publishNeedsPayment } from "@/lib/billing/credits";
+import { publishDraft } from "@/lib/sites/publish";
 import { ensureOwnerId, readOwnerId } from "@/lib/owner";
 import { sites, type Language } from "@/lib/store/sites";
 
@@ -23,39 +24,19 @@ export async function createSite(message: string, language: Language): Promise<C
   }
 }
 
-function slugify(name: string) {
-  const base = name
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
-  return base.length >= 3 ? base : `site-${base || nanoid(4).toLowerCase()}`;
-}
-
-export type PublishResult = { ok: true; slug: string } | { ok: false; error: string };
+export type PublishResult =
+  | { ok: true; slug: string }
+  | { ok: false; error: string; needsPayment?: boolean };
 
 export async function publishSite(id: string): Promise<PublishResult> {
   const owner = await readOwnerId();
-  const store = sites();
-  const site = await store.getSite(id);
+  const site = await sites().getSite(id);
   if (!site || !owner || site.ownerId !== owner) return { ok: false, error: "Site not found." };
   if (!site.spec) return { ok: false, error: "Build the site before publishing." };
-
-  // Keep the address once a site has one; otherwise pick a free one.
-  let slug = site.slug ?? slugify(site.spec.name);
-  if (!site.slug) {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const holder = await store.slugOwner(slug);
-      if (!holder || holder === id) break;
-      slug = `${slugify(site.spec.name).slice(0, 34)}-${nanoid(5).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
-    }
+  if (publishNeedsPayment() && !site.paidAt) {
+    return { ok: false, error: "Publishing needs the one-time payment.", needsPayment: true };
   }
-
-  await store.publish(id, slug);
-  updateTag(`site:${slug}`);
-  return { ok: true, slug };
+  const result = await publishDraft(id);
+  if (result.ok) updateTag(`site:${result.slug}`);
+  return result;
 }

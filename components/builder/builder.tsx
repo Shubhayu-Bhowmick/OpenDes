@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  Coins,
   Copy,
   ExternalLink,
   Loader2,
@@ -24,7 +25,10 @@ import {
   Smartphone,
   Sparkles,
 } from "lucide-react";
+import { getBillingState, type BillingState } from "@/app/actions/billing";
 import { publishSite } from "@/app/actions/sites";
+import { CREDIT_COST, PUBLISH, rupees } from "@/lib/billing/plans";
+import { CheckoutDialog, type CheckoutMode } from "./checkout-dialog";
 import { LogoMark } from "@/components/brand/logo";
 import { SiteRenderer } from "@/components/sections/site-renderer";
 import { normalizeSpec } from "@/lib/spec/normalize";
@@ -42,6 +46,10 @@ export type BuilderInitial = {
   published: boolean;
   unpublishedChanges: boolean;
   demo: boolean;
+  billing: BillingState;
+  sitePaid: boolean;
+  /** Outcome of a PayU payment, when coming back from PayU. */
+  payment: string | null;
 };
 
 const SOFT = [0.22, 1, 0.36, 1] as const;
@@ -173,6 +181,10 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   const [copied, setCopied] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [publishing, startPublish] = useTransition();
+  const [billing, setBilling] = useState(initial.billing);
+  const sitePaid = initial.sitePaid;
+  const [checkout, setCheckout] = useState<CheckoutMode | null>(null);
+  const [notice, setNotice] = useState<{ tone: "good" | "bad" | "wait"; text: string } | null>(null);
 
   const pending = useRef<{ message?: string; resume: boolean } | null>(null);
   const started = useRef(false);
@@ -189,6 +201,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
         setFailed(request ?? { resume: false });
         return;
       }
+      void getBillingState().then(setBilling);
       setSpec(normalizeSpec(result.site));
       setMessages((list) => [...list, { role: "assistant", content: result.reply?.trim() || "Done." }]);
       if (published) setDirty(true);
@@ -196,6 +209,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     onError() {
       setFailed(pending.current ?? { resume: false });
       pending.current = null;
+      void getBillingState().then(setBilling);
     },
   });
 
@@ -219,16 +233,46 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     }
   }, [initial.spec, initial.messages.length, submit]);
 
+  // Coming back from PayU: show what happened, then tidy the address bar.
+  useEffect(() => {
+    const outcome = initial.payment;
+    if (!outcome) return;
+    window.history.replaceState(null, "", `/build/${initial.id}`);
+    const timer = setTimeout(() => {
+      if (outcome === "paid") {
+        setNotice({ tone: "good", text: "Payment received. Thank you." });
+        if (initial.published && initial.slug) setShareOpen(true);
+      } else if (outcome === "pending") {
+        setNotice({ tone: "wait", text: "PayU is still confirming your payment. This page updates once it's done; refresh in a minute." });
+      } else {
+        setNotice({ tone: "bad", text: "The payment didn't go through. If money left your account, your bank returns it. You can try again." });
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [initial.payment, initial.id, initial.published, initial.slug]);
+
   // Keep the newest message in view.
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, isLoading, failed]);
 
+  function hasCredits(action: keyof typeof CREDIT_COST) {
+    if (!billing.creditsEnforced || billing.balance >= CREDIT_COST[action]) return true;
+    if (billing.paymentsEnabled) {
+      setCheckout({ kind: "credits", reason: `You have ${billing.balance} credits left. A change uses ${CREDIT_COST[action]}.` });
+    } else {
+      setNotice({ tone: "bad", text: "You're out of credits, and buying more isn't set up on this server yet." });
+    }
+    return false;
+  }
+
   function send() {
     const text = input.trim();
     if (!text || isLoading) return;
+    if (!hasCredits(spec ? "edit" : "build")) return;
     setMessages((list) => [...list, { role: "user", content: text }]);
     setInput("");
+    if (billing.creditsEnforced) setBilling((b) => ({ ...b, balance: Math.max(0, b.balance - CREDIT_COST[spec ? "edit" : "build"]) }));
     run({ message: text, resume: false });
   }
 
@@ -255,6 +299,10 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     setPublishError(null);
     startPublish(async () => {
       const result = await publishSite(initial.id);
+      if (!result.ok && result.needsPayment) {
+        setCheckout({ kind: "publish" });
+        return;
+      }
       if (result.ok) {
         setSlug(result.slug);
         setPublished(true);
@@ -484,6 +532,18 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
               ]}
             />
           </div>
+          {billing.creditsEnforced ? (
+            <button
+              type="button"
+              onClick={() => billing.paymentsEnabled && setCheckout({ kind: "credits" })}
+              title={`${billing.balance} credits left. A change uses ${CREDIT_COST.edit}, a new site ${CREDIT_COST.build}.`}
+              className="hidden items-center gap-1.5 rounded-full bg-white/[0.05] px-3 py-1.5 text-[13.5px] text-fg-muted ring-1 ring-line transition-colors hover:text-fg sm:flex"
+            >
+              <Coins className="size-4 text-haldi" aria-hidden="true" />
+              {billing.balance}
+              <span className="sr-only">credits left. Get more credits.</span>
+            </button>
+          ) : null}
           {published && slug ? (
             <a
               href={`/s/${slug}`}
@@ -503,7 +563,13 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             className="flex items-center gap-1.5 rounded-full bg-fg px-4 py-2 text-[14px] font-semibold text-bg transition-opacity disabled:opacity-40"
           >
             {publishing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-            {published ? (dirty ? "Publish changes" : "Published") : "Publish"}
+            {published
+              ? dirty
+                ? "Publish changes"
+                : "Published"
+              : billing.paymentsEnabled && !sitePaid
+                ? `Publish for ${rupees(PUBLISH.amountPaise)}`
+                : "Publish"}
           </m.button>
 
           <AnimatePresence>
@@ -558,6 +624,41 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
           ) : null}
         </div>
       </header>
+
+      <AnimatePresence>
+        {notice ? (
+          <m.div
+            role="status"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.35, ease: SOFT }}
+            className="overflow-hidden"
+          >
+            <div
+              className={`flex items-center justify-between gap-4 border-b px-4 py-2.5 text-[14px] ${
+                notice.tone === "good"
+                  ? "border-mehndi/30 bg-mehndi/10"
+                  : notice.tone === "wait"
+                    ? "border-haldi/30 bg-haldi/10"
+                    : "border-destructive/30 bg-destructive/10"
+              }`}
+            >
+              <span>{notice.text}</span>
+              <button type="button" onClick={() => setNotice(null)} className="shrink-0 text-fg-muted hover:text-fg">
+                Dismiss
+              </button>
+            </div>
+          </m.div>
+        ) : null}
+      </AnimatePresence>
+
+      <CheckoutDialog
+        mode={checkout}
+        siteId={initial.id}
+        testMode={billing.testMode}
+        onClose={() => setCheckout(null)}
+      />
 
       <div className="flex min-h-0 flex-1">
         <div className={`min-h-0 w-full flex-col border-line lg:flex lg:w-[400px] lg:shrink-0 lg:border-r ${view === "chat" ? "flex" : "hidden"}`}>

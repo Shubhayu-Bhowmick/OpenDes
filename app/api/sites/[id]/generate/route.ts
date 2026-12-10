@@ -1,4 +1,6 @@
 import { createTextStreamResponse, Output, streamText, toTextStream } from "ai";
+import { nanoid } from "nanoid";
+import { refundCredits, spendCredits } from "@/lib/billing/credits";
 import { demoGeneration, streamJson } from "@/lib/llm/demo";
 import { modelFor } from "@/lib/llm/models";
 import { createPrompt, editPrompt, systemPrompt } from "@/lib/llm/prompt";
@@ -64,6 +66,21 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
     return createTextStreamResponse({ stream: streamJson({ reply: generation.reply, site: spec }) });
   }
 
+  // Charge before calling the model; refund if it fails.
+  const spend = await spendCredits(owner, editing ? "edit" : "build");
+  if (!spend.ok) {
+    return Response.json(
+      { error: `You need ${spend.needed} credits for this and have ${spend.balance}.`, code: "no_credits" },
+      { status: 402 },
+    );
+  }
+  let refunded = false;
+  const refund = async () => {
+    if (refunded || !spend.ok) return;
+    refunded = true;
+    await refundCredits(owner, spend.charged, `refund:${id}:${nanoid(8)}`);
+  };
+
   const result = streamText({
     model: model.model,
     instructions: {
@@ -77,12 +94,14 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
       : createPrompt(message, site.language),
     output: Output.object({ schema: generationSchema }),
     maxOutputTokens: 8000,
-    onError({ error }) {
+    async onError({ error }) {
       console.error("generate: model error", error instanceof Error ? error.message : error);
+      await refund();
     },
     async onEnd({ output, usage }) {
       if (!output) {
         console.error("generate: no valid output");
+        await refund();
         return;
       }
       const spec = normalizeSpec(output.site);

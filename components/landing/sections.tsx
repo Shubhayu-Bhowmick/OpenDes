@@ -10,6 +10,7 @@ import { Subah } from "@/components/ambient/subah";
 import { Wordmark } from "@/components/brand/logo";
 import { ExampleCard } from "@/components/examples/example-card";
 import { EXAMPLES } from "@/components/examples/data";
+import { CREDIT_COST, CREDIT_PACKS, DOMAIN_PER_YEAR_PAISE, PUBLISH, WELCOME_CREDITS, rupees } from "@/lib/billing/plans";
 import { Faq } from "./faq";
 import { StartButton } from "./start-button";
 
@@ -139,10 +140,10 @@ export function Features() {
 /* ---------- Rates ---------- */
 
 const RATES = [
-  ["Your website, built and published", "one time", "₹499"],
-  ["Free OpenDes address, hosting included", "for as long as you keep the site", "₹0"],
-  ["Your own domain, .in or .com", "per year", "₹999"],
-  ["20 more changes by chat", "when you use up the first batch", "₹99"],
+  ["Build and preview your site", `${WELCOME_CREDITS} credits to start, enough for one site and about 20 changes`, "Free"],
+  ["Publish your site", `one time: hosting for as long as you keep it, plus ${PUBLISH.credits} credits`, rupees(PUBLISH.amountPaise)],
+  [CREDIT_PACKS[0].name, `a change uses ${CREDIT_COST.edit} credit, a new site ${CREDIT_COST.build}`, rupees(CREDIT_PACKS[0].amountPaise)],
+  ["Your own domain, .in or .com", "per year, coming soon", rupees(DOMAIN_PER_YEAR_PAISE)],
 ] as const;
 
 export function Rates() {
@@ -153,7 +154,7 @@ export function Rates() {
           <Heading
             id="rates-title"
             title="Simple rates, in rupees."
-            lead="Pay once for your site. Nothing monthly unless you add your own domain."
+            lead="Build for free. Pay once when you publish. Nothing monthly unless you add your own domain."
           />
         </div>
         <div className="lg:col-span-7">

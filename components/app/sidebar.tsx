@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { LogoMark, Wordmark } from "@/components/brand/logo";
+import { PUBLISH, WELCOME_CREDITS, rupees } from "@/lib/billing/plans";
 
 type Item = { label: string; icon: LucideIcon; href?: string };
 
@@ -102,9 +103,9 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
             aria-hidden="true"
             className="absolute -bottom-10 -right-6 size-32 rounded-full bg-kesar/30 blur-2xl"
           />
-          <p className="relative text-[15px] font-semibold">Pay when you publish</p>
+          <p className="relative text-[15px] font-semibold">Pay only to publish</p>
           <p className="relative mt-1 text-[13.5px] leading-snug text-fg-muted">
-            Building and previewing is free. Your site is ₹499 once it goes live.
+            Try it with {WELCOME_CREDITS} free credits. Publish for {rupees(PUBLISH.amountPaise)}, once.
           </p>
         </div>
         <button

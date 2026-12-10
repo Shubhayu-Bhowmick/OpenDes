@@ -6,7 +6,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "OpenDes: build your business website by chatting",
   description:
-    "Describe your shop, clinic or class in one message. OpenDes builds a fast website in Hindi or English. Pay once, from Rs 499.",
+    "Describe your shop, clinic or class in one message. OpenDes builds a fast website in Hindi or English. Build free, publish for Rs 999 once.",
   openGraph: {
     title: "OpenDes: build your business website by chatting",
     description:
