@@ -51,6 +51,8 @@ interface Store {
   publish(id: string, slug: string): Promise<void>;
   getPublishedHtml(slug: string): Promise<string | null>;
   slugOwner(slug: string): Promise<string | null>;
+  /** Moves every site from one owner to another (signing in after building anonymously). */
+  adoptOwner(from: string, to: string): Promise<number>;
 }
 
 /* ---------- Neon ---------- */
@@ -188,6 +190,11 @@ function neonStore(url: string): Store {
       const rows = await sql`SELECT id FROM sites WHERE slug = ${slug}`;
       return (rows[0]?.id as string) ?? null;
     },
+    async adoptOwner(from, to) {
+      await ensure();
+      const rows = await sql`UPDATE sites SET owner_id = ${to} WHERE owner_id = ${from} RETURNING id`;
+      return rows.length;
+    },
   };
 }
 
@@ -261,6 +268,15 @@ function memoryStore(): Store {
     },
     async slugOwner(slug) {
       return [...db.sites.values()].find((s) => s.slug === slug)?.id ?? null;
+    },
+    async adoptOwner(from, to) {
+      let n = 0;
+      for (const site of db.sites.values()) {
+        if (site.ownerId !== from) continue;
+        site.ownerId = to;
+        n++;
+      }
+      return n;
     },
   };
   return store;

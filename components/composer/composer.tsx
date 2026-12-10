@@ -43,6 +43,7 @@ const swap = {
 };
 
 const initialState: WaitlistState = { status: "idle", message: "" };
+const PENDING_KEY = "od_pending_prompt";
 
 export function Composer({ variant, beta = false }: { variant: "landing" | "app"; beta?: boolean }) {
   const id = useId();
@@ -109,28 +110,62 @@ export function Composer({ variant, beta = false }: { variant: "landing" | "app"
 
   const submitting = useRef(false);
 
-  function submit(event?: FormEvent) {
-    event?.preventDefault();
-    if (!ready) return;
-    // Before launch the landing page collects emails; in the free beta it builds.
-    if (variant === "landing" && !beta) {
-      setStep("email");
-      return;
-    }
+  function build(value: string, language: Lang) {
     // A ref, not state: two quick Enters arrive before the transition starts.
-    if (creating || submitting.current) return;
+    if (submitting.current) return;
     submitting.current = true;
     setAppError(null);
     startCreate(async () => {
-      const result = await createSite(text, lang);
+      const result = await createSite(value, language);
       if (result.ok) {
         router.push(`/build/${result.id}`);
+      } else if (result.signIn) {
+        // Keep the message through Google sign-in; the dashboard picks it up.
+        try {
+          sessionStorage.setItem(PENDING_KEY, JSON.stringify({ text: value, lang: language }));
+        } catch {}
+        // A full page load: this route hands over to Google.
+        window.location.assign(new URL(`/auth/google?next=${encodeURIComponent("/dashboard")}`, window.location.origin).href);
       } else {
         submitting.current = false;
         setAppError(result.error);
       }
     });
   }
+
+  function submit(event?: FormEvent) {
+    event?.preventDefault();
+    if (!ready || creating) return;
+    // Before launch the landing page collects emails; in the free beta it builds.
+    if (variant === "landing" && !beta) {
+      setStep("email");
+      return;
+    }
+    build(text, lang);
+  }
+
+  // Back from signing in with a message written before it: build it now.
+  useEffect(() => {
+    if (variant !== "app") return;
+    let pending: { text?: unknown; lang?: unknown } | null = null;
+    try {
+      pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null");
+    } catch {}
+    if (!pending || typeof pending.text !== "string" || pending.text.trim().length < 3) return;
+    const value = pending.text;
+    const language: Lang = pending.lang === "hi" || pending.lang === "both" ? pending.lang : "en";
+    // Removed inside the timer, so StrictMode's first, cancelled run doesn't lose it.
+    const timer = setTimeout(() => {
+      try {
+        sessionStorage.removeItem(PENDING_KEY);
+      } catch {}
+      setText(value);
+      setLang(language);
+      build(value, language);
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once on arrival
+  }, [variant]);
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

@@ -1,6 +1,7 @@
 import { Hero } from "@/components/landing/hero";
 import { Nav } from "@/components/landing/nav";
 import { betaMode } from "@/lib/llm/models";
+import { authEnabled } from "@/lib/auth/session";
 import {
   ExamplesPanel,
   Features,
@@ -23,7 +24,7 @@ export default function Home() {
       >
         Skip to content
       </a>
-      <Nav beta={beta} />
+      <Nav beta={beta} signIn={authEnabled()} />
       <main id="main">
         <Hero beta={beta} />
         <ExamplesPanel />

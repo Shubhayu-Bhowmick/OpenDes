@@ -47,6 +47,11 @@ interface BillingStore {
   /** Marks an order paid. Returns true only for the call that changed it. */
   markPaid(txnid: string, payuId: string | null): Promise<boolean>;
   markFailed(txnid: string): Promise<void>;
+  /**
+   * Moves credits and orders from one owner to another. The account keeps a
+   * single welcome grant: the old owner's becomes the account's if it had none.
+   */
+  adoptOwner(from: string, to: string): Promise<void>;
 }
 
 function neonBilling(url: string): BillingStore {
@@ -144,6 +149,17 @@ function neonBilling(url: string): BillingStore {
       await ensure();
       await sql`UPDATE orders SET status = 'failed' WHERE txnid = ${txnid} AND status = 'created'`;
     },
+    async adoptOwner(from, to) {
+      await ensure();
+      const welcome = `welcome:${to}`;
+      await sql.transaction([
+        sql`DELETE FROM credit_ledger WHERE owner_id = ${from} AND reason = 'welcome'
+            AND EXISTS (SELECT 1 FROM credit_ledger WHERE ref = ${welcome})`,
+        sql`UPDATE credit_ledger SET ref = ${welcome} WHERE owner_id = ${from} AND reason = 'welcome'`,
+        sql`UPDATE credit_ledger SET owner_id = ${to} WHERE owner_id = ${from}`,
+        sql`UPDATE orders SET owner_id = ${to} WHERE owner_id = ${from}`,
+      ]);
+    },
   };
 }
 
@@ -190,6 +206,17 @@ function memoryBilling(): BillingStore {
     async markFailed(txnid) {
       const order = db.orders.get(txnid);
       if (order && order.status === "created") order.status = "failed";
+    },
+    async adoptOwner(from, to) {
+      const welcome = `welcome:${to}`;
+      const hasWelcome = db.ledger.some((r) => r.ref === welcome);
+      db.ledger = db.ledger.filter((r) => !(r.ownerId === from && r.reason === "welcome" && hasWelcome));
+      for (const r of db.ledger) {
+        if (r.ownerId !== from) continue;
+        if (r.reason === "welcome") r.ref = welcome;
+        r.ownerId = to;
+      }
+      for (const o of db.orders.values()) if (o.ownerId === from) o.ownerId = to;
     },
   };
 }

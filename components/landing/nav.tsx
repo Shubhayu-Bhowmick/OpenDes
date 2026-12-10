@@ -12,7 +12,13 @@ const LINKS = [
   { href: "#faq", label: "Questions" },
 ];
 
-export function Nav({ beta = false }: { beta?: boolean }) {
+export function Nav({
+  beta = false,
+  signIn = false,
+}: {
+  beta?: boolean;
+  signIn?: boolean;
+}) {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -47,14 +53,28 @@ export function Nav({ beta = false }: { beta?: boolean }) {
             ))}
           </ul>
         </nav>
-        <m.button
-          type="button"
-          whileTap={{ scale: 0.96 }}
-          onClick={() => sendPrompt(beta ? { scroll: true } : { action: "email", scroll: true })}
-          className="rounded-full bg-fg px-4 py-2 text-[15px] font-semibold text-bg transition-colors duration-300 hover:bg-white"
-        >
-          {beta ? "Try the free beta" : "Join the waitlist"}
-        </m.button>
+        <div className="flex items-center gap-1.5">
+          {signIn ? (
+            <a
+              href="/sign-in?next=/dashboard"
+              className="rounded-full px-3.5 py-2 text-[15px] text-fg-muted transition-colors duration-300 hover:bg-white/[0.06] hover:text-fg"
+            >
+              Sign in
+            </a>
+          ) : null}
+          <m.button
+            type="button"
+            whileTap={{ scale: 0.96 }}
+            onClick={() =>
+              sendPrompt(
+                beta ? { scroll: true } : { action: "email", scroll: true },
+              )
+            }
+            className="rounded-full bg-fg px-4 py-2 text-[15px] font-semibold text-bg transition-colors duration-300 hover:bg-white"
+          >
+            {beta ? "Try the free beta" : "Join the waitlist"}
+          </m.button>
+        </div>
       </div>
     </header>
   );

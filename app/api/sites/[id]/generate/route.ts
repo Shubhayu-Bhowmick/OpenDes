@@ -187,7 +187,8 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
   const store = sites();
 
   const [owner, site] = await Promise.all([readOwnerId(), store.getSite(id)]);
-  if (!site || !owner || site.ownerId !== owner) return fail(404, "Site not found.");
+  if (!owner) return fail(401, "You've been signed out. Sign in again to keep building.");
+  if (!site || site.ownerId !== owner) return fail(404, "Site not found.");
 
   const body = (await request.json().catch(() => null)) as { message?: unknown; resume?: unknown } | null;
   const resume = body?.resume === true;

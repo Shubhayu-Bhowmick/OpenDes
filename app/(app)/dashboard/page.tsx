@@ -1,4 +1,6 @@
 import { Suspense, type CSSProperties } from "react";
+import { redirect } from "next/navigation";
+import { authEnabled } from "@/lib/auth/session";
 import { readOwnerId } from "@/lib/owner";
 import { sites } from "@/lib/store/sites";
 import { Subah } from "@/components/ambient/subah";
@@ -10,6 +12,8 @@ const d = (n: number) => ({ "--d": n }) as CSSProperties;
 
 async function MySites() {
   const owner = await readOwnerId();
+  // The cookie was there (so the proxy let it through) but the session has ended.
+  if (!owner && authEnabled()) redirect("/sign-in?next=/dashboard");
   let list: { id: string; name: string; theme: string | null; live: boolean }[] = [];
   if (owner) {
     try {

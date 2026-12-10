@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, m } from "motion/react";
@@ -77,7 +77,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
+function SidebarBody({ onNavigate, account }: { onNavigate?: () => void; account: ReactNode }) {
   return (
     <div className="flex h-full flex-col gap-6 p-3">
       <div className="px-2 pt-2">
@@ -109,28 +109,20 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
             them; they never expire.
           </p>
         </div>
-        <button
-          type="button"
-          className="flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[15px] text-fg-muted transition-colors hover:bg-white/[0.04] hover:text-fg"
-        >
-          <span className="grid size-8 place-items-center rounded-full bg-surface-3 text-[13px] font-semibold text-fg ring-1 ring-line-strong">
-            ?
-          </span>
-          Sign in
-        </button>
+        {account}
       </div>
     </div>
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ account }: { account: ReactNode }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
       {/* Desktop */}
       <aside className="sticky top-0 hidden h-[100svh] w-[264px] shrink-0 lg:block">
-        <SidebarBody />
+        <SidebarBody account={account} />
       </aside>
 
       {/* Mobile top bar and drawer */}
@@ -174,7 +166,7 @@ export function Sidebar() {
               >
                 <X className="size-5" aria-hidden="true" />
               </button>
-              <SidebarBody onNavigate={() => setOpen(false)} />
+              <SidebarBody onNavigate={() => setOpen(false)} account={account} />
             </m.aside>
           </div>
         ) : null}

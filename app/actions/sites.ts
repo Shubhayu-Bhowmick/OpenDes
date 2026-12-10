@@ -7,7 +7,7 @@ import { publishDraft } from "@/lib/sites/publish";
 import { ensureOwnerId, readOwnerId } from "@/lib/owner";
 import { sites, type Language } from "@/lib/store/sites";
 
-export type CreateResult = { ok: true; id: string } | { ok: false; error: string };
+export type CreateResult = { ok: true; id: string } | { ok: false; error: string; signIn?: true };
 
 export async function createSite(message: string, language: Language): Promise<CreateResult> {
   const text = typeof message === "string" ? message.trim() : "";
@@ -17,6 +17,7 @@ export async function createSite(message: string, language: Language): Promise<C
 
   try {
     const owner = await ensureOwnerId();
+    if (!owner) return { ok: false, error: "Sign in with Google to build your site.", signIn: true };
     // In the free beta, say so before making a site that can't be designed today.
     if (betaMode()) {
       const limit = betaLimits().design;

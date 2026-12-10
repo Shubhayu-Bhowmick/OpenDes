@@ -92,6 +92,7 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
   const { kind, siteId, packId, name, email, phone: rawPhone } = parsed.data;
 
   const owner = await ensureOwnerId();
+  if (!owner) return { ok: false, error: "Sign in to buy credits." };
   const site = await sites().getSite(siteId);
   if (!site || site.ownerId !== owner) return { ok: false, error: "Site not found." };
 
