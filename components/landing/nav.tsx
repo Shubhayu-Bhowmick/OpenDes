@@ -55,16 +55,14 @@ export function Nav({
           </ul>
         </nav>
         <div className="flex items-center gap-1.5">
-          {beta ? (
-            <a
-              href={DISCORD_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden rounded-full px-3.5 py-2 text-[15px] text-fg-muted transition-colors duration-300 hover:bg-white/[0.06] hover:text-fg sm:inline-block"
-            >
-              Discord
-            </a>
-          ) : null}
+          <a
+            href={DISCORD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden rounded-full px-3.5 py-2 text-[15px] text-fg-muted transition-colors duration-300 hover:bg-white/[0.06] hover:text-fg sm:inline-block"
+          >
+            Discord
+          </a>
           {signIn ? (
             <a
               href="/sign-in?next=/dashboard"

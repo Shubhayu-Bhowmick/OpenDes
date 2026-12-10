@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Subah } from "@/components/ambient/subah";
 import { Wordmark } from "@/components/brand/logo";
 import { signOut } from "@/app/actions/auth";
+import { DISCORD_URL } from "@/lib/community";
 
 export const metadata: Metadata = {
   title: "Opening soon | OpenDes",
@@ -28,6 +29,14 @@ export default function NotYetPage() {
         >
           Join the waitlist
         </Link>
+        <a
+          href={DISCORD_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 flex h-12 w-full items-center justify-center rounded-full bg-[#5865F2] text-[15.5px] font-semibold text-white transition-colors hover:bg-[#4752e0]"
+        >
+          Follow along on Discord
+        </a>
         <form action={signOut} className="mt-3">
           <button
             type="submit"

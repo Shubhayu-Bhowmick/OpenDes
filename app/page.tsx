@@ -34,10 +34,10 @@ export default function Home() {
         <PriceQuestion />
         <Rates />
         <Questions beta={beta} />
-        {beta ? <Community /> : null}
+        <Community beta={beta} />
         <FinalCta beta={beta} />
       </main>
-      <SiteFooter beta={beta} />
+      <SiteFooter />
     </>
   );
 }

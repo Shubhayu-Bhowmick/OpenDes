@@ -428,15 +428,22 @@ export function Questions({ beta = false }: { beta?: boolean }) {
   );
 }
 
-/* ---------- Community (free beta) ---------- */
+/* ---------- Community (Discord) ---------- */
 
-const ASKS = [
+const BETA_ASKS = [
   ["Show what you built", "Post your site. We look at every one, and the best ones shape what OpenDes learns next."],
   ["Tell us what broke", "A page that came out wrong, a change that didn't land. Screenshots help us fix it fast."],
   ["Ask for what's missing", "A language, a section, a kind of business we don't handle well yet. The beta is when to ask."],
 ] as const;
 
-export function Community() {
+const WAITLIST_ASKS = [
+  ["See it being built", "New designs, early sites and what we're working on, before anyone else."],
+  ["Tell us what you need", "Your business, your language, the pages you'd want. It shapes what we build first."],
+  ["Be first in", "When the builder opens, the people on the Discord hear about it first."],
+] as const;
+
+export function Community({ beta = false }: { beta?: boolean }) {
+  const asks = beta ? BETA_ASKS : WAITLIST_ASKS;
   return (
     <section id="community" aria-labelledby="community-title" className="border-t border-line py-28 sm:py-36">
       <div className={`${wrap} grid gap-12 lg:grid-cols-12 lg:gap-14`}>
@@ -444,7 +451,11 @@ export function Community() {
           <Heading
             id="community-title"
             title="Help shape OpenDes."
-            lead="The beta is where we find out what OpenDes gets wrong. Our Discord is where you tell us, and where new things show up first."
+            lead={
+              beta
+                ? "The beta is where we find out what OpenDes gets wrong. Our Discord is where you tell us, and where new things show up first."
+                : "OpenDes is being built in the open. Join the Discord to follow along and tell us what your business needs from a website."
+            }
           />
           <a
             href={DISCORD_URL}
@@ -457,7 +468,7 @@ export function Community() {
           </a>
         </div>
         <ul className="divide-y divide-line border-y border-line lg:col-span-6 lg:col-start-7">
-          {ASKS.map(([title, body]) => (
+          {asks.map(([title, body]) => (
             <li key={title} className="grid gap-1.5 py-6 sm:grid-cols-[13rem_1fr] sm:gap-6">
               <p className="text-[1.0625rem] font-medium text-fg">{title}</p>
               <p className="text-[15.5px] leading-relaxed text-fg-muted">{body}</p>
@@ -494,16 +505,14 @@ export function FinalCta({ beta = false }: { beta?: boolean }) {
   );
 }
 
-export function SiteFooter({ beta = false }: { beta?: boolean }) {
+export function SiteFooter() {
   return (
     <footer className={`${wrap} flex flex-col items-start justify-between gap-4 py-10 sm:flex-row sm:items-center`}>
       <Wordmark />
       <div className="flex items-center gap-5 text-[14px] text-fg-subtle">
-        {beta ? (
-          <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-fg">
-            Discord
-          </a>
-        ) : null}
+        <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-fg">
+          Discord
+        </a>
         <p>© 2026 OpenDes. Made in India.</p>
       </div>
     </footer>
