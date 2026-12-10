@@ -52,13 +52,64 @@ const SOFT = [0.22, 1, 0.36, 1] as const;
 const DEFAULT_SUGGESTIONS = ["Our shop is called …", "Our phone number is …", "Make it feel more premium"];
 const OUR_STYLE = /<style data-opendes="tailwind">[\s\S]*?<\/style>/g;
 
+type Mode = "build" | "redesign" | "edit";
+type Request = { message?: string; resume: boolean; mode: Mode };
+
 type Run = {
+  mode: Mode;
+  startedAt: number;
+  chars: number;
   reply: string;
   page: string | null;
   edits: number;
   status: string | null;
-  bytes: number;
 };
+
+type Stage = { label: string; detail: string };
+
+const STAGES: Record<Mode, Stage[]> = {
+  build: [
+    { label: "Reading your request", detail: "Sending your brief to the designer" },
+    { label: "Planning the design", detail: "Choosing layout, colours and type for this business" },
+    { label: "Writing the code", detail: "HTML and Tailwind, streaming into the preview" },
+    { label: "Checking the page", detail: "Facts, links, phone numbers and mobile layout" },
+    { label: "Finishing up", detail: "Compiling styles and saving this version" },
+  ],
+  redesign: [
+    { label: "Reading your request", detail: "Looking at your page and what you asked for" },
+    { label: "Planning the new look", detail: "Keeping your content, rethinking the design" },
+    { label: "Writing the code", detail: "The new page streams into the preview" },
+    { label: "Checking the page", detail: "Facts, links, phone numbers and mobile layout" },
+    { label: "Finishing up", detail: "Compiling styles and saving this version" },
+  ],
+  edit: [
+    { label: "Reading your request", detail: "Finding the right part of the page" },
+    { label: "Making the changes", detail: "Small, exact edits to the page" },
+    { label: "Checking the page", detail: "Making sure nothing else broke" },
+    { label: "Finishing up", detail: "Saving this version" },
+  ],
+};
+
+/** Which stage a run is at, worked out from what has streamed so far. */
+function stageOf(run: Run): { index: number; fixing: boolean } {
+  const steps = STAGES[run.mode].length;
+  const fixing = run.status?.startsWith("Fixing") ?? false;
+  if (run.status?.startsWith("Finishing")) return { index: steps - 1, fixing };
+  if (run.status) return { index: steps - 2, fixing };
+  if (run.mode === "edit") return { index: run.chars > 0 ? 1 : 0, fixing };
+  if (run.page !== null) return { index: 2, fixing };
+  return { index: run.chars > 0 ? 1 : 0, fixing };
+}
+
+function useElapsed(since: number) {
+  const [now, setNow] = useState(since);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - since) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
 
 /* ---------- small pieces ---------- */
 
@@ -104,47 +155,124 @@ function Segmented<T extends string>({
   );
 }
 
-function RunCard({ run, editing }: { run: Run; editing: boolean }) {
-  const writing = run.page !== null;
-  const label = run.status
-    ? run.status
-    : writing
-      ? editing
-        ? "Redesigning the page"
-        : "Designing and writing the page"
-      : run.edits > 0
-        ? `Making ${run.edits} ${run.edits === 1 ? "change" : "changes"}`
-        : "Thinking about your site";
+function CodeTail({ code }: { code: string }) {
+  // The last few lines being written, so the owner can see real work happening.
+  const lines = code.slice(-600).split("\n").slice(-8);
+  return (
+    <div className="relative mt-3 flex h-[112px] flex-col justify-end overflow-hidden rounded-[12px] bg-[#0b0c12] px-3 py-2.5 ring-1 ring-white/[0.06]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-8 bg-gradient-to-b from-[#0b0c12] to-transparent" />
+      <pre className="whitespace-pre-wrap break-all font-mono text-[11px] leading-[1.55] text-[#9da3c7]">
+        {lines.join("\n").trimStart()}
+        <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-haldi align-middle" />
+      </pre>
+    </div>
+  );
+}
+
+function RunCard({ run }: { run: Run }) {
+  const steps = STAGES[run.mode];
+  const { index, fixing } = stageOf(run);
+  const elapsed = useElapsed(run.startedAt);
+  const writing = run.page !== null && index === 2 && run.mode !== "edit";
   return (
     <m.div
       initial={{ opacity: 0, y: 8, filter: "blur(6px)" }}
       animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
       transition={{ duration: 0.4, ease: SOFT }}
       className="rounded-[18px] border border-line bg-surface-2 p-4"
+      aria-live="polite"
     >
-      <p className="flex items-center gap-2 text-[14px] font-medium text-fg">
-        {run.status ? (
-          <Wrench className="size-4 text-haldi" aria-hidden="true" />
-        ) : (
-          <Sparkles className="size-4 text-haldi" aria-hidden="true" />
-        )}
-        <span>{label}</span>
-        <Loader2 className="ml-auto size-4 animate-spin text-fg-subtle" aria-hidden="true" />
-      </p>
-      {writing ? (
-        <div className="mt-3">
-          <div className="h-1 overflow-hidden rounded-full bg-white/[0.06]">
-            <m.div
-              className="h-full rounded-full bg-gradient-to-r from-neel to-kesar"
-              animate={{ width: `${Math.min(96, 8 + run.bytes / 400)}%` }}
-              transition={{ duration: 0.6, ease: SOFT }}
-            />
-          </div>
-          <p className="mt-2 text-[12.5px] text-fg-subtle">{(run.bytes / 1000).toFixed(1)} KB written</p>
-        </div>
-      ) : null}
+      <div className="flex items-center justify-between text-[12.5px] text-fg-subtle">
+        <span className="flex items-center gap-1.5">
+          <Sparkles className="size-3.5 text-haldi" aria-hidden="true" />
+          {run.mode === "build" ? "Building your site" : run.mode === "redesign" ? "Redesigning" : "Updating"}
+        </span>
+        <span className="tabular-nums">{elapsed}</span>
+      </div>
+
+      <ol className="mt-3 space-y-2.5">
+        {steps.map((step, i) => {
+          const done = i < index;
+          const current = i === index;
+          const label = current && fixing ? "Fixing small problems" : step.label;
+          return (
+            <li key={step.label} className="flex gap-3">
+              <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
+                {done ? (
+                  <m.span
+                    initial={{ scale: 0.4, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                    className="grid size-5 place-items-center rounded-full bg-mehndi/20 text-mehndi"
+                  >
+                    <Check className="size-3" strokeWidth={3} aria-hidden="true" />
+                  </m.span>
+                ) : current ? (
+                  <Loader2 className="size-4 animate-spin text-haldi" aria-hidden="true" />
+                ) : (
+                  <span className="size-1.5 rounded-full bg-white/20" />
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className={`text-[14px] ${current ? "font-medium text-fg" : done ? "text-fg-muted" : "text-fg-subtle"}`}>
+                  {label}
+                  {current && writing ? (
+                    <span className="ml-2 text-[12.5px] font-normal tabular-nums text-fg-subtle">
+                      {((run.page?.length ?? 0) / 1000).toFixed(1)} KB
+                    </span>
+                  ) : null}
+                  {current && run.mode === "edit" && run.edits > 0 ? (
+                    <span className="ml-2 text-[12.5px] font-normal text-fg-subtle">
+                      {run.edits} {run.edits === 1 ? "edit" : "edits"}
+                    </span>
+                  ) : null}
+                </p>
+                {current ? <p className="mt-0.5 text-[12.5px] text-fg-subtle">{step.detail}</p> : null}
+                {current && writing && run.page ? <CodeTail code={run.page} /> : null}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
       {run.reply ? <p className="mt-3 border-t border-line pt-3 text-[14px] text-fg-muted">{run.reply}</p> : null}
     </m.div>
+  );
+}
+
+/** Shown in the preview before the first line of the page exists. */
+function Blueprint({ label }: { label: string }) {
+  const bar = "rounded-full bg-white/[0.07]";
+  return (
+    <div className="relative h-full overflow-hidden bg-surface-1">
+      <div className="space-y-6 p-6 opacity-80">
+        <div className="flex items-center justify-between">
+          <div className={`h-3 w-24 ${bar}`} />
+          <div className={`h-7 w-16 ${bar}`} />
+        </div>
+        <div className="space-y-3 pt-10">
+          <div className={`h-6 w-11/12 ${bar}`} />
+          <div className={`h-6 w-4/5 ${bar}`} />
+          <div className={`h-6 w-2/3 ${bar}`} />
+        </div>
+        <div className="space-y-2">
+          <div className={`h-2.5 w-full ${bar}`} />
+          <div className={`h-2.5 w-5/6 ${bar}`} />
+        </div>
+        <div className={`h-10 w-40 ${bar}`} />
+        <div className="grid grid-cols-2 gap-3 pt-6">
+          <div className="h-24 rounded-2xl bg-white/[0.05]" />
+          <div className="h-24 rounded-2xl bg-white/[0.05]" />
+        </div>
+      </div>
+      <div className="builder-sweep absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/[0.06] to-transparent" />
+      <div className="absolute inset-x-0 bottom-8 flex justify-center">
+        <span className="flex items-center gap-2 rounded-full bg-bg/80 px-4 py-2 text-[13px] text-fg-muted ring-1 ring-line backdrop-blur">
+          <Loader2 className="size-3.5 animate-spin text-haldi" aria-hidden="true" />
+          {label}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -158,7 +286,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   const [pane, setPane] = useState<Pane>("preview");
   const [view, setView] = useState<"chat" | "preview">("preview");
   const [run, setRun] = useState<Run | null>(null);
-  const [failed, setFailed] = useState<{ text: string; retry: { message?: string; resume: boolean } } | null>(null);
+  const [failed, setFailed] = useState<{ text: string; retry: Request } | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>(DEFAULT_SUGGESTIONS);
   const [report, setReport] = useState<PreviewReport | null>(null);
   const [slug, setSlug] = useState(initial.slug);
@@ -184,10 +312,10 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   /* ----- talking to the server ----- */
 
   const go = useCallback(
-    async (request: { message?: string; resume: boolean }) => {
+    async (request: Request) => {
       setFailed(null);
       setReport(null);
-      setRun({ reply: "", page: null, edits: 0, status: null, bytes: 0 });
+      setRun({ mode: request.mode, startedAt: Date.now(), chars: 0, reply: "", page: null, edits: 0, status: null });
       let final: FinalResult | null = null;
       // If nothing arrives for 2 minutes, stop waiting and say so.
       const abort = new AbortController();
@@ -222,13 +350,16 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
           text += value;
           const parts = splitStream(text);
           const parsed = parseOutput(parts.model);
-          setRun({
-            reply: parsed.reply,
-            page: parsed.page,
-            edits: parsed.edits.length,
-            status: parts.status,
-            bytes: parsed.page?.length ?? 0,
-          });
+          setRun((current) =>
+            current && {
+              ...current,
+              chars: parts.model.length,
+              reply: parsed.reply,
+              page: parsed.page,
+              edits: parsed.edits.length,
+              status: parts.status,
+            },
+          );
           if (parts.done) final = JSON.parse(parts.done) as FinalResult;
         }
       } catch (error) {
@@ -267,13 +398,16 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   );
 
   // Build the first version as soon as the page opens.
+  // React runs effects twice in development (mount, clean up, mount), so the
+  // guard lives inside the timer: a cancelled timer never marks it started.
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    if (initial.html === null && initial.messages.length > 0) {
-      const timer = setTimeout(() => void go({ resume: true }), 0);
-      return () => clearTimeout(timer);
-    }
+    if (initial.html !== null || initial.messages.length === 0) return;
+    const timer = setTimeout(() => {
+      if (started.current) return;
+      started.current = true;
+      void go({ resume: true, mode: "build" });
+    }, 0);
+    return () => clearTimeout(timer);
   }, [initial.html, initial.messages.length, go]);
 
   // Coming back from PayU.
@@ -323,7 +457,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     setMessages((list) => [...list, { role: "user", content: text }]);
     setInput("");
     if (billing.creditsEnforced) setBilling((b) => ({ ...b, balance: Math.max(0, b.balance - CREDIT_COST[action]) }));
-    void go({ message: text, resume: false });
+    void go({ message: text, resume: false, mode: action });
   }
 
   function applySuggestion(text: string) {
@@ -433,14 +567,14 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
           </m.div>
         ))}
 
-        {run ? <RunCard run={run} editing={html !== null} /> : null}
+        {run ? <RunCard run={run} /> : null}
 
         {failed ? (
           <div role="alert" className="rounded-[16px] border border-destructive/30 bg-destructive/10 p-4 text-[14px] text-fg">
             {failed.text}
             <button
               type="button"
-              onClick={() => void go(html === null ? { resume: true } : failed.retry)}
+              onClick={() => void go(html === null ? { resume: true, mode: "build" } : failed.retry)}
               className="mt-3 flex items-center gap-1.5 rounded-full bg-fg px-3.5 py-1.5 text-[13.5px] font-semibold text-bg"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
@@ -559,15 +693,48 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
               </div>
             ) : previewHtml ? (
               <PreviewFrame html={previewHtml} streaming={streamingPage !== null} onReport={onReport} />
+            ) : run ? (
+              <Blueprint label={STAGES[run.mode][stageOf(run).index].label} />
             ) : (
-              <div className="grid h-full place-items-center bg-surface-1 text-[14px] text-fg-subtle">
-                <span className="flex items-center gap-2">
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  {busy ? "Planning the design…" : "Starting…"}
-                </span>
+              <div className="grid h-full place-items-center bg-surface-1 p-6 text-center">
+                <div>
+                  <p className="text-[15px] text-fg-muted">{failed ? "The first version didn't finish." : "Ready to build your site."}</p>
+                  <button
+                    type="button"
+                    onClick={() => void go({ resume: true, mode: "build" })}
+                    className="mt-4 rounded-full bg-fg px-4 py-2 text-[14px] font-semibold text-bg"
+                  >
+                    {failed ? "Try again" : "Build my site"}
+                  </button>
+                </div>
               </div>
             )}
           </div>
+
+          {/* What's happening, over the page while it's built or changed. */}
+          <AnimatePresence>
+            {run && previewHtml && pane === "preview" ? (
+              <m.div
+                key="live"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 10 }}
+                transition={{ duration: 0.3, ease: SOFT }}
+                className="pointer-events-none absolute inset-x-0 bottom-6 z-10 flex justify-center"
+              >
+                <span className="flex items-center gap-2 rounded-full bg-bg/85 px-4 py-2 text-[13px] text-fg shadow-lg ring-1 ring-line backdrop-blur">
+                  <span className="relative flex size-2">
+                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-haldi opacity-60" />
+                    <span className="relative inline-flex size-2 rounded-full bg-haldi" />
+                  </span>
+                  {stageOf(run).fixing ? "Fixing small problems" : STAGES[run.mode][stageOf(run).index].label}
+                  {streamingPage ? (
+                    <span className="tabular-nums text-fg-subtle">· {(streamingPage.length / 1000).toFixed(1)} KB</span>
+                  ) : null}
+                </span>
+              </m.div>
+            ) : null}
+          </AnimatePresence>
 
           {/* Small edits: keep the page visible with a soft working sweep. */}
           <AnimatePresence>
