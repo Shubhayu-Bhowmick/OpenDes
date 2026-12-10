@@ -4,19 +4,14 @@ import { billingStore } from "@/lib/store/billing";
 import { CREDIT_COST, WELCOME_CREDITS } from "./plans";
 
 /*
-  When billing applies:
-  - Credits are charged when PayU is configured, and always in production
-    (so AI costs are capped even before payments are set up).
-  - Publishing needs payment only when PayU is configured.
-  In local development without PayU keys, everything is free.
+  Credits are charged when PayU is configured, and always in production
+  (so AI costs are capped even before payments are set up). In local
+  development without PayU keys, everything is free.
+  Publishing on an OpenDes address is always free.
 */
 
 export function creditsEnforced() {
   return payuEnabled() || process.env.NODE_ENV === "production";
-}
-
-export function publishNeedsPayment() {
-  return payuEnabled();
 }
 
 /** Balance, granting the one-time welcome credits on first look. */

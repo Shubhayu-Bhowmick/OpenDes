@@ -38,7 +38,6 @@ async function BuilderLoader({
           site.publishedSpec !== null && JSON.stringify(site.publishedSpec) !== JSON.stringify(site.spec),
         demo: modelFor("generate") === null,
         billing,
-        sitePaid: site.paidAt !== null,
         payment,
       }}
     />

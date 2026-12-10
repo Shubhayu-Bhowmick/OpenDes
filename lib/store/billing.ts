@@ -12,7 +12,8 @@ import { neon } from "@neondatabase/serverless";
   after verify_payment confirms it.
 */
 
-export type OrderKind = "publish" | "credits";
+/** "domain" is reserved for own-domain hosting, not built yet. */
+export type OrderKind = "credits" | "domain";
 export type OrderStatus = "created" | "paid" | "failed";
 
 export type Order = {

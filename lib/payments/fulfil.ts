@@ -1,20 +1,17 @@
 import "server-only";
-import { revalidateTag } from "next/cache";
 import { payuAmount } from "@/lib/billing/plans";
-import { publishDraft } from "@/lib/sites/publish";
 import { billingStore, type Order } from "@/lib/store/billing";
-import { sites } from "@/lib/store/sites";
 import { responseHashValid, verifyPayment } from "./payu";
 
 export type PayuOutcome =
-  | { result: "paid"; order: Order; slug?: string }
+  | { result: "paid"; order: Order }
   | { result: "failed" | "pending"; order: Order | null }
   | { result: "invalid" };
 
 /*
   Handles a PayU post-back (from the browser return or the webhook).
   Safe to run more than once for the same transaction: only the first call
-  that flips the order to paid grants credits and publishes.
+  that flips the order to paid grants the credits.
 */
 export async function handlePayuPostback(fields: Record<string, string>): Promise<PayuOutcome> {
   if (!responseHashValid(fields)) {
@@ -40,18 +37,8 @@ export async function handlePayuPostback(fields: Record<string, string>): Promis
   if (order.credits > 0) {
     await billing.grant(order.ownerId, order.credits, `order:${order.kind}`, `order:${order.txnid}`);
   }
-
-  let slug: string | undefined;
-  if (order.kind === "publish" && order.siteId) {
-    await sites().markPaid(order.siteId);
-    const published = await publishDraft(order.siteId);
-    if (published.ok) {
-      slug = published.slug;
-      revalidateTag(`site:${slug}`, { expire: 0 });
-    }
-  }
   console.info("payu: order paid", { txnid: order.txnid, kind: order.kind });
-  return { result: "paid", order, slug };
+  return { result: "paid", order };
 }
 
 export async function formFields(request: Request): Promise<Record<string, string>> {

@@ -89,26 +89,29 @@ Known gaps: no sign-in (cookie ownership only), no rate limiting on generation, 
 
 All prices and credit costs live in `lib/billing/plans.ts`; change them there only.
 
+We charge for two things: **credits** (AI work) and **hosting on the owner's own domain**. Publishing on an OpenDes address is free.
+
 | What | Price |
 |---|---|
-| Building and previewing | Free: 30 welcome credits per account |
+| Building, previewing, publishing on an OpenDes address | Free, with 30 welcome credits per account |
 | A new site | 10 credits |
 | A change by chat | 1 credit |
-| Publish a site | ₹999 once: hosting for as long as the site exists, plus 100 credits |
 | 100 credits | ₹149 |
 | 300 credits | ₹399 |
-| Own domain | ₹799 a year (planned) |
+| Own domain hosting | ₹799 a year (planned, not built) |
 
-Our cost: about ₹5 per new site (Sonnet 5.5) and under ₹0.50 per change (Haiku 5.5), plus PayU's fee (about 2% + 18% GST on the fee).
+Our cost: about ₹5 per new site (Sonnet 5.5) and under ₹0.50 per change (Haiku 5.5), plus PayU's fee (about 2% + 18% GST on the fee). Hosting a site on our address costs close to nothing (one cached page in our app).
 
 **Credits** are a ledger (`credit_ledger`). Generation charges before calling the model and refunds on failure. Credits apply when PayU is configured, and always in production. Locally without PayU keys everything is free.
 
 **Checkout** (PayU Hosted Checkout):
-1. `startCheckout` (server action) creates an `orders` row and returns a form signed with `sha512(key|txnid|amount|productinfo|firstname|email|udf1..udf5||||||SALT)`. `udf1` = order kind, `udf2` = site id.
+1. `startCheckout` (server action) creates an `orders` row and returns a form signed with `sha512(key|txnid|amount|productinfo|firstname|email|udf1..udf5||||||SALT)`. `udf1` = order kind, `udf2` = site id (where to send the customer back).
 2. The browser posts it to PayU (`test.payu.in` or `secure.payu.in`).
 3. PayU posts back to `/api/payments/payu/return` (browser) and to `/api/webhooks/payu` (server to server, set in the PayU dashboard). Both check the reverse hash, then call PayU `verify_payment` and compare the amount. Only then is the order marked paid.
-4. Fulfilment is idempotent: the first call that flips the order to paid grants credits (ref `order:<txnid>`) and, for publish orders, marks the site paid and publishes it.
+4. Fulfilment is idempotent: the first call that flips the order to paid grants the credits (ref `order:<txnid>`).
+
+Order kind `domain` is reserved for own-domain hosting.
 
 To go live: set `PAYU_MERCHANT_KEY`, `PAYU_MERCHANT_SALT`, `PAYU_ENV=production`, and add `https://<your domain>/api/webhooks/payu` as the webhook URL for successful and failed payments in the PayU dashboard. Test first with PayU's test key and salt and `PAYU_ENV=test`.
 
-Before launch: sign-in. Welcome credits are per browser cookie today, so clearing cookies gets new free credits.
+Before launch: sign-in (welcome credits are per browser cookie today), and a way to report and take down abusive sites, since anyone can publish for free.

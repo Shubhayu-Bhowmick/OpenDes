@@ -3,8 +3,8 @@
 import { headers } from "next/headers";
 import { customAlphabet } from "nanoid";
 import { z } from "zod";
-import { creditBalance, creditsEnforced, publishNeedsPayment } from "@/lib/billing/credits";
-import { CREDIT_PACKS, PUBLISH, payuAmount } from "@/lib/billing/plans";
+import { creditBalance, creditsEnforced } from "@/lib/billing/credits";
+import { CREDIT_PACKS, payuAmount } from "@/lib/billing/plans";
 import { buildPaymentForm, payuEnabled, payuMode } from "@/lib/payments/payu";
 import { readOwnerId, ensureOwnerId } from "@/lib/owner";
 import { billingStore } from "@/lib/store/billing";
@@ -31,7 +31,7 @@ export async function getBillingState(): Promise<BillingState> {
 const newTxnId = customAlphabet("abcdefghijklmnopqrstuvwxyz0123456789", 20);
 
 const checkoutSchema = z.object({
-  kind: z.enum(["publish", "credits"]),
+  kind: z.enum(["credits"]),
   siteId: z.string().min(1).max(40),
   packId: z.string().optional(),
   name: z.string().trim().min(1, "Enter your name.").max(60),
@@ -64,22 +64,11 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
   const site = await sites().getSite(siteId);
   if (!site || site.ownerId !== owner) return { ok: false, error: "Site not found." };
 
-  let product: string;
-  let amountPaise: number;
-  let credits: number;
-  if (kind === "publish") {
-    if (!publishNeedsPayment() || site.paidAt) return { ok: false, error: "This site is already paid for." };
-    if (!site.spec) return { ok: false, error: "Build the site before publishing." };
-    product = `OpenDes publish: ${site.spec.name}`.slice(0, 100);
-    amountPaise = PUBLISH.amountPaise;
-    credits = PUBLISH.credits;
-  } else {
-    const pack = CREDIT_PACKS.find((p) => p.id === packId);
-    if (!pack) return { ok: false, error: "Pick a credit pack." };
-    product = `OpenDes ${pack.name}`;
-    amountPaise = pack.amountPaise;
-    credits = pack.credits;
-  }
+  const pack = CREDIT_PACKS.find((p) => p.id === packId);
+  if (!pack) return { ok: false, error: "Pick a credit pack." };
+  const product = `OpenDes ${pack.name}`;
+  const amountPaise = pack.amountPaise;
+  const credits = pack.credits;
 
   const txnid = `od${newTxnId()}`;
   try {

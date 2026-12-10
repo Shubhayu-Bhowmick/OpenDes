@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { getBillingState, type BillingState } from "@/app/actions/billing";
 import { publishSite } from "@/app/actions/sites";
-import { CREDIT_COST, PUBLISH, rupees } from "@/lib/billing/plans";
+import { CREDIT_COST } from "@/lib/billing/plans";
 import { CheckoutDialog, type CheckoutMode } from "./checkout-dialog";
 import { LogoMark } from "@/components/brand/logo";
 import { SiteRenderer } from "@/components/sections/site-renderer";
@@ -47,7 +47,6 @@ export type BuilderInitial = {
   unpublishedChanges: boolean;
   demo: boolean;
   billing: BillingState;
-  sitePaid: boolean;
   /** Outcome of a PayU payment, when coming back from PayU. */
   payment: string | null;
 };
@@ -182,7 +181,6 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   const [publishError, setPublishError] = useState<string | null>(null);
   const [publishing, startPublish] = useTransition();
   const [billing, setBilling] = useState(initial.billing);
-  const sitePaid = initial.sitePaid;
   const [checkout, setCheckout] = useState<CheckoutMode | null>(null);
   const [notice, setNotice] = useState<{ tone: "good" | "bad" | "wait"; text: string } | null>(null);
 
@@ -240,8 +238,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     window.history.replaceState(null, "", `/build/${initial.id}`);
     const timer = setTimeout(() => {
       if (outcome === "paid") {
-        setNotice({ tone: "good", text: "Payment received. Thank you." });
-        if (initial.published && initial.slug) setShareOpen(true);
+        setNotice({ tone: "good", text: "Payment received. Your credits are added." });
       } else if (outcome === "pending") {
         setNotice({ tone: "wait", text: "PayU is still confirming your payment. This page updates once it's done; refresh in a minute." });
       } else {
@@ -249,7 +246,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [initial.payment, initial.id, initial.published, initial.slug]);
+  }, [initial.payment, initial.id]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -299,10 +296,6 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     setPublishError(null);
     startPublish(async () => {
       const result = await publishSite(initial.id);
-      if (!result.ok && result.needsPayment) {
-        setCheckout({ kind: "publish" });
-        return;
-      }
       if (result.ok) {
         setSlug(result.slug);
         setPublished(true);
@@ -567,9 +560,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
               ? dirty
                 ? "Publish changes"
                 : "Published"
-              : billing.paymentsEnabled && !sitePaid
-                ? `Publish for ${rupees(PUBLISH.amountPaise)}`
-                : "Publish"}
+              : "Publish"}
           </m.button>
 
           <AnimatePresence>

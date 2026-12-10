@@ -23,8 +23,6 @@ export type Site = {
   spec: SiteSpec | null;
   publishedSpec: SiteSpec | null;
   publishedAt: string | null;
-  /** Set once the one-time publish fee is paid. */
-  paidAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -43,7 +41,6 @@ interface Store {
   addMessage(siteId: string, message: Message): Promise<void>;
   getMessages(siteId: string): Promise<Message[]>;
   publish(id: string, slug: string): Promise<void>;
-  markPaid(id: string): Promise<void>;
   getPublished(slug: string): Promise<SiteSpec | null>;
   slugOwner(slug: string): Promise<string | null>;
 }
@@ -69,7 +66,6 @@ function neonStore(url: string): Store {
         updated_at timestamptz NOT NULL DEFAULT now()
       )`;
       await sql`CREATE INDEX IF NOT EXISTS sites_owner_idx ON sites (owner_id, updated_at DESC)`;
-      await sql`ALTER TABLE sites ADD COLUMN IF NOT EXISTS paid_at timestamptz`;
       await sql`CREATE TABLE IF NOT EXISTS site_messages (
         id bigserial PRIMARY KEY,
         site_id text NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
@@ -96,7 +92,6 @@ function neonStore(url: string): Store {
     spec: (r.spec as SiteSpec) ?? null,
     publishedSpec: (r.published_spec as SiteSpec) ?? null,
     publishedAt: iso(r.published_at),
-    paidAt: iso(r.paid_at),
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
   });
@@ -146,10 +141,6 @@ function neonStore(url: string): Store {
       await ensure();
       await sql`UPDATE sites SET slug = ${slug}, published_spec = spec, published_at = now(), updated_at = now() WHERE id = ${id}`;
     },
-    async markPaid(id) {
-      await ensure();
-      await sql`UPDATE sites SET paid_at = COALESCE(paid_at, now()), updated_at = now() WHERE id = ${id}`;
-    },
     async getPublished(slug) {
       await ensure();
       const rows = await sql`SELECT published_spec FROM sites WHERE slug = ${slug} AND published_spec IS NOT NULL`;
@@ -179,7 +170,7 @@ function memoryStore(): Store {
       const t = now();
       db.sites.set(id, {
         id, ownerId, name: "", language, slug: null, spec: null,
-        publishedSpec: null, publishedAt: null, paidAt: null, createdAt: t, updatedAt: t,
+        publishedSpec: null, publishedAt: null, createdAt: t, updatedAt: t,
       });
       db.messages.set(id, [{ role: "user", content: firstMessage }]);
       return id;
@@ -209,10 +200,6 @@ function memoryStore(): Store {
     async publish(id, slug) {
       const site = db.sites.get(id);
       if (site) Object.assign(site, { slug, publishedSpec: structuredClone(site.spec), publishedAt: now(), updatedAt: now() });
-    },
-    async markPaid(id) {
-      const site = db.sites.get(id);
-      if (site && !site.paidAt) site.paidAt = now();
     },
     async getPublished(slug) {
       const site = [...db.sites.values()].find((s) => s.slug === slug && s.publishedSpec);

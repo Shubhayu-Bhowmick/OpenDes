@@ -3,7 +3,6 @@ import { ChevronRight } from "lucide-react";
 import { Subah } from "@/components/ambient/subah";
 import { Composer } from "@/components/composer/composer";
 import { PromptChips } from "@/components/examples/prompt-chips";
-import { PUBLISH, rupees } from "@/lib/billing/plans";
 
 const d = (n: number) => ({ "--d": n }) as CSSProperties;
 
@@ -20,7 +19,7 @@ export function Hero() {
           style={d(0)}
           className="rise group inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] py-1.5 pl-4 pr-3 text-[14px] text-fg-muted backdrop-blur-md transition-colors duration-300 hover:border-white/20 hover:text-fg"
         >
-          Build free. Publish for {rupees(PUBLISH.amountPaise)}, once.
+          Build and publish free. Pay only for more changes.
           <ChevronRight
             aria-hidden="true"
             className="size-4 transition-transform duration-300 group-hover:translate-x-0.5"

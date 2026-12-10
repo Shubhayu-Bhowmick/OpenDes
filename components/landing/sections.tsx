@@ -10,7 +10,7 @@ import { Subah } from "@/components/ambient/subah";
 import { Wordmark } from "@/components/brand/logo";
 import { ExampleCard } from "@/components/examples/example-card";
 import { EXAMPLES } from "@/components/examples/data";
-import { CREDIT_COST, CREDIT_PACKS, DOMAIN_PER_YEAR_PAISE, PUBLISH, WELCOME_CREDITS, rupees } from "@/lib/billing/plans";
+import { CREDIT_COST, CREDIT_PACKS, DOMAIN_PER_YEAR_PAISE, WELCOME_CREDITS, rupees } from "@/lib/billing/plans";
 import { Faq } from "./faq";
 import { StartButton } from "./start-button";
 
@@ -140,9 +140,10 @@ export function Features() {
 /* ---------- Rates ---------- */
 
 const RATES = [
-  ["Build and preview your site", `${WELCOME_CREDITS} credits to start, enough for one site and about 20 changes`, "Free"],
-  ["Publish your site", `one time: hosting for as long as you keep it, plus ${PUBLISH.credits} credits`, rupees(PUBLISH.amountPaise)],
+  ["Build your site", `${WELCOME_CREDITS} credits to start, enough for one site and about 20 changes`, "Free"],
+  ["Publish on an OpenDes address", "hosting included, for as long as you keep the site", "Free"],
   [CREDIT_PACKS[0].name, `a change uses ${CREDIT_COST.edit} credit, a new site ${CREDIT_COST.build}`, rupees(CREDIT_PACKS[0].amountPaise)],
+  [CREDIT_PACKS[1].name, "for bigger rewrites or several sites", rupees(CREDIT_PACKS[1].amountPaise)],
   ["Your own domain, .in or .com", "per year, coming soon", rupees(DOMAIN_PER_YEAR_PAISE)],
 ] as const;
 
@@ -154,7 +155,7 @@ export function Rates() {
           <Heading
             id="rates-title"
             title="Simple rates, in rupees."
-            lead="Build for free. Pay once when you publish. Nothing monthly unless you add your own domain."
+            lead="Build and publish for free. Pay for more changes, or yearly to use your own domain."
           />
         </div>
         <div className="lg:col-span-7">

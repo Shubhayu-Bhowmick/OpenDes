@@ -1,15 +1,22 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import { AnimatePresence, m } from "motion/react";
-import { Check, Loader2, Lock, X } from "lucide-react";
+import { Loader2, Lock, X } from "lucide-react";
 import { startCheckout } from "@/app/actions/billing";
-import { CREDIT_PACKS, PUBLISH, rupees, type PackId } from "@/lib/billing/plans";
+import { CREDIT_PACKS, rupees, type PackId } from "@/lib/billing/plans";
 
 const SOFT = [0.22, 1, 0.36, 1] as const;
 const SAVED = "opendes:checkout-details";
 
-export type CheckoutMode = { kind: "publish" } | { kind: "credits"; reason?: string };
+export type CheckoutMode = { kind: "credits"; reason?: string };
 
 /** Posts a hidden form to PayU's hosted checkout page. */
 function postToPayU(action: string, fields: Record<string, string>) {
@@ -70,17 +77,19 @@ export function CheckoutDialog({
     };
   }, [mode, onClose]);
 
-  const amount =
-    mode?.kind === "publish"
-      ? PUBLISH.amountPaise
-      : (CREDIT_PACKS.find((p) => p.id === pack)?.amountPaise ?? 0);
+  const amount = CREDIT_PACKS.find((p) => p.id === pack)?.amountPaise ?? 0;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!mode) return;
     setError(null);
     start(async () => {
-      const result = await startCheckout({ kind: mode.kind, siteId, packId: pack, ...details });
+      const result = await startCheckout({
+        kind: mode.kind,
+        siteId,
+        packId: pack,
+        ...details,
+      });
       if (!result.ok) {
         setError(result.error);
         return;
@@ -125,74 +134,108 @@ export function CheckoutDialog({
               <X className="size-5" aria-hidden="true" />
             </button>
 
-            {mode.kind === "publish" ? (
-              <>
-                <h2 id={`${id}-title`} className="pr-10 text-[1.4rem] font-semibold tracking-[-0.02em]">
-                  Publish for {rupees(PUBLISH.amountPaise)}, once
-                </h2>
-                <p className="mt-1 text-[14.5px] text-fg-muted">No monthly fee. Your site stays live.</p>
-                <ul className="mt-4 space-y-2">
-                  {PUBLISH.includes.map((line) => (
-                    <li key={line} className="flex items-start gap-2.5 text-[14.5px]">
-                      <Check className="mt-0.5 size-4 shrink-0 text-mehndi" aria-hidden="true" />
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <>
-                <h2 id={`${id}-title`} className="pr-10 text-[1.4rem] font-semibold tracking-[-0.02em]">
-                  Get more credits
-                </h2>
-                <p className="mt-1 text-[14.5px] text-fg-muted">
-                  {mode.reason ?? "A new site uses 10 credits. Each change uses 1."}
-                </p>
-                <div role="radiogroup" aria-label="Credit pack" className="mt-4 grid grid-cols-2 gap-2">
-                  {CREDIT_PACKS.map((p) => {
-                    const active = p.id === pack;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => setPack(p.id)}
-                        className={`rounded-[16px] p-4 text-left ring-1 transition-colors duration-300 ${
-                          active ? "bg-surface-3 ring-white/30" : "bg-bg/40 ring-line hover:ring-line-strong"
-                        }`}
-                      >
-                        <span className="block text-[15px] font-semibold">{p.name}</span>
-                        <span className="mt-1 block text-[1.4rem] font-semibold tracking-[-0.02em]">{rupees(p.amountPaise)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
+            <>
+              <h2
+                id={`${id}-title`}
+                className="pr-10 text-[1.4rem] font-semibold tracking-[-0.02em]"
+              >
+                Get more credits
+              </h2>
+              <p className="mt-1 text-[14.5px] text-fg-muted">
+                {mode.reason ??
+                  "A new site uses 10 credits. Each change uses 1."}
+              </p>
+              <div
+                role="radiogroup"
+                aria-label="Credit pack"
+                className="mt-4 grid grid-cols-2 gap-2"
+              >
+                {CREDIT_PACKS.map((p) => {
+                  const active = p.id === pack;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setPack(p.id)}
+                      className={`rounded-[16px] p-4 text-left ring-1 transition-colors duration-300 ${
+                        active
+                          ? "bg-surface-3 ring-white/30"
+                          : "bg-bg/40 ring-line hover:ring-line-strong"
+                      }`}
+                    >
+                      <span className="block text-[15px] font-semibold">
+                        {p.name}
+                      </span>
+                      <span className="mt-1 block text-[1.4rem] font-semibold tracking-[-0.02em]">
+                        {rupees(p.amountPaise)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
 
             <form onSubmit={submit} className="mt-5 space-y-2.5">
               <div>
-                <label htmlFor={`${id}-name`} className="mb-1 block text-[13px] text-fg-muted">
+                <label
+                  htmlFor={`${id}-name`}
+                  className="mb-1 block text-[13px] text-fg-muted"
+                >
                   Name
                 </label>
-                <input ref={first} id={`${id}-name`} required autoComplete="name" value={details.name}
-                  onChange={(e) => setDetails((d) => ({ ...d, name: e.target.value }))} className={field} />
+                <input
+                  ref={first}
+                  id={`${id}-name`}
+                  required
+                  autoComplete="name"
+                  value={details.name}
+                  onChange={(e) =>
+                    setDetails((d) => ({ ...d, name: e.target.value }))
+                  }
+                  className={field}
+                />
               </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
-                  <label htmlFor={`${id}-email`} className="mb-1 block text-[13px] text-fg-muted">
+                  <label
+                    htmlFor={`${id}-email`}
+                    className="mb-1 block text-[13px] text-fg-muted"
+                  >
                     Email
                   </label>
-                  <input id={`${id}-email`} type="email" required autoComplete="email" value={details.email}
-                    onChange={(e) => setDetails((d) => ({ ...d, email: e.target.value }))} className={field} />
+                  <input
+                    id={`${id}-email`}
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={details.email}
+                    onChange={(e) =>
+                      setDetails((d) => ({ ...d, email: e.target.value }))
+                    }
+                    className={field}
+                  />
                 </div>
                 <div>
-                  <label htmlFor={`${id}-phone`} className="mb-1 block text-[13px] text-fg-muted">
+                  <label
+                    htmlFor={`${id}-phone`}
+                    className="mb-1 block text-[13px] text-fg-muted"
+                  >
                     Mobile
                   </label>
-                  <input id={`${id}-phone`} type="tel" inputMode="tel" required autoComplete="tel" value={details.phone}
-                    onChange={(e) => setDetails((d) => ({ ...d, phone: e.target.value }))} className={field} />
+                  <input
+                    id={`${id}-phone`}
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    autoComplete="tel"
+                    value={details.phone}
+                    onChange={(e) =>
+                      setDetails((d) => ({ ...d, phone: e.target.value }))
+                    }
+                    className={field}
+                  />
                 </div>
               </div>
 
@@ -208,7 +251,9 @@ export function CheckoutDialog({
                 disabled={pending}
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-fg py-3 text-[15.5px] font-semibold text-bg transition-opacity disabled:opacity-60"
               >
-                {pending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                {pending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : null}
                 Pay {rupees(amount)}
               </m.button>
               <p className="flex items-center justify-center gap-1.5 pt-1 text-[12.5px] text-fg-subtle">

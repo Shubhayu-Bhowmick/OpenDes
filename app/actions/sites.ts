@@ -1,7 +1,6 @@
 "use server";
 
 import { updateTag } from "next/cache";
-import { publishNeedsPayment } from "@/lib/billing/credits";
 import { publishDraft } from "@/lib/sites/publish";
 import { ensureOwnerId, readOwnerId } from "@/lib/owner";
 import { sites, type Language } from "@/lib/store/sites";
@@ -24,18 +23,14 @@ export async function createSite(message: string, language: Language): Promise<C
   }
 }
 
-export type PublishResult =
-  | { ok: true; slug: string }
-  | { ok: false; error: string; needsPayment?: boolean };
+export type PublishResult = { ok: true; slug: string } | { ok: false; error: string };
 
 export async function publishSite(id: string): Promise<PublishResult> {
   const owner = await readOwnerId();
   const site = await sites().getSite(id);
   if (!site || !owner || site.ownerId !== owner) return { ok: false, error: "Site not found." };
   if (!site.spec) return { ok: false, error: "Build the site before publishing." };
-  if (publishNeedsPayment() && !site.paidAt) {
-    return { ok: false, error: "Publishing needs the one-time payment.", needsPayment: true };
-  }
+  // Publishing on an OpenDes address is free.
   const result = await publishDraft(id);
   if (result.ok) updateTag(`site:${result.slug}`);
   return result;
