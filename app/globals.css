@@ -168,6 +168,23 @@
   line-height: 1.02;
 }
 
+/*
+  The Rekha wordmark: "opendes" hanging from a bar, like a Hindi word.
+  With Bricolage, cap height is 0.66em, ascent 0.93em and descent 0.27em.
+  A line-height of 2 x 0.66 - 0.93 + 0.27 = 0.66em puts the top of the
+  box exactly at cap height, so the border-top sits where letters hang.
+  Works in every browser, no text-box-trim needed.
+*/
+.rekha-word {
+  display: inline-block;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 0.66em;
+  border-top: 0.09em solid currentColor;
+  padding: 0 0.06em;
+  margin-top: 0.12em;
+}
+
 /* ---------- Subah: the ambient sunrise behind the composer ---------- */
 
 .subah {

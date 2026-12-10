@@ -20,7 +20,7 @@ The model does not write a website. It writes a **site spec**: validated JSON de
 | `app/s/[slug]` | Public published sites, rendered from the stored spec (later) |
 | `app/api/chat` | Streams model output for the builder chat (later) |
 | `app/api/upload` | Asset uploads (later) |
-| `app/api/webhooks/cashfree` | Payment webhooks. Orders are marked paid here only (later) |
+| `app/api/webhooks/payu` | PayU server-to-server callback. Orders are marked paid here only (later) |
 | `app/actions` | Server actions (waitlist today) |
 | `components/landing` | Landing page components |
 | `components/sections` | Section components that render a site spec (hero, features, pricing, faq, footer and so on) |
@@ -29,7 +29,7 @@ The model does not write a website. It writes a **site spec**: validated JSON de
 | `lib/spec` | Zod schema for the site spec and helpers to apply edits as diffs |
 | `lib/storage` | `uploadAsset()` and `getAssetUrl()`. The only place that knows which S3-compatible store is in use |
 | `lib/db` | Database access (Neon Postgres). Drizzle comes next |
-| `lib/payments` | Cashfree behind `createCheckout()` and `handleWebhook()` |
+| `lib/payments` | PayU behind `createCheckout()` and `handleWebhook()`, so the provider can change |
 | `skills` | Design knowledge given to the model as markdown: style directions, copy rules, quality rules |
 
 ## Decisions
@@ -42,7 +42,12 @@ The model does not write a website. It writes a **site spec**: validated JSON de
 
 **Database.** Neon Postgres, Singapore region. Keep the Vercel function region on Singapore too.
 
-**Payments.** Cashfree. One-time payments first. Subscriptions (UPI AutoPay, cards, eNACH) later. A payment counts only when the signed webhook arrives, never from the browser redirect. Keep single payments at or below Rs 2,000 where possible, to avoid the UPI merchant fee on larger payments.
+**Payments.** PayU India (switched from Cashfree in December 2026). One-time payments first; recurring (UPI AutoPay, cards) later.
+- Checkout: PayU hosted checkout. The server builds the payment request and its SHA-512 hash with the merchant key and salt; the salt never reaches the browser.
+- A payment counts only after the server checks it: verify the response hash, then confirm with PayU's server-to-server callback (`app/api/webhooks/payu`) or its verify-payment API. Never trust the browser redirect alone.
+- Use a fresh transaction id per attempt and make the handler idempotent, since callbacks can repeat.
+- Keys: `PAYU_MERCHANT_KEY`, `PAYU_MERCHANT_SALT`, `PAYU_ENV` (test or production).
+- To check against PayU's current docs and our merchant agreement before building: exact hash field order, callback format, current fees (including UPI above Rs 2,000) and settlement time.
 
 **Hosting.** Vercel Hobby while building. Move to Pro before taking the first payment or launching publicly, because Hobby is for non-commercial use.
 
