@@ -3,9 +3,10 @@ import { nanoid } from "nanoid";
 import { refundCredits, spendCredits } from "@/lib/billing/credits";
 import { demoGeneration, streamJson } from "@/lib/llm/demo";
 import { modelFor } from "@/lib/llm/models";
+import { loadPlaybook, pickPlaybook } from "@/lib/llm/playbooks";
 import { createPrompt, editPrompt, systemPrompt } from "@/lib/llm/prompt";
 import { readOwnerId } from "@/lib/owner";
-import { normalizeSpec } from "@/lib/spec/normalize";
+import { normalizeBrief, normalizeSpec } from "@/lib/spec/normalize";
 import { generationSchema } from "@/lib/spec/schema";
 import { sites } from "@/lib/store/sites";
 
@@ -57,14 +58,24 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
     const generation = editing
       ? {
           reply: "Demo mode can't make changes yet. Add ANTHROPIC_API_KEY to .env.local and ask again.",
+          brief: site.brief,
           site: site.spec!,
+          suggestions: [],
         }
       : demoGeneration(message, site.language);
-    const spec = normalizeSpec(generation.site);
-    await store.saveSpec(id, spec);
+    const brief = normalizeBrief(generation.brief, site.brief);
+    const spec = normalizeSpec(generation.site, brief);
+    await store.saveSpec(id, spec, brief);
     await store.addMessage(id, { role: "assistant", content: generation.reply });
-    return createTextStreamResponse({ stream: streamJson({ reply: generation.reply, site: spec }) });
+    return createTextStreamResponse({
+      stream: streamJson({ reply: generation.reply, brief, site: spec, suggestions: generation.suggestions }),
+    });
   }
+
+  // The playbook for this kind of business, from what we know so far.
+  const firstMessage = history.find((m) => m.role === "user")?.content;
+  const playbookId = pickPlaybook(site.brief?.category, firstMessage, message);
+  const playbook = await loadPlaybook(playbookId);
 
   // Charge before calling the model; refund if it fails.
   const spend = await spendCredits(owner, editing ? "edit" : "build");
@@ -90,8 +101,8 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
       providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     },
     prompt: editing
-      ? editPrompt(site.spec!, history.slice(0, -1), message)
-      : createPrompt(message, site.language),
+      ? editPrompt({ brief: site.brief, site: site.spec!, history: history.slice(0, -1), message, playbook })
+      : createPrompt(message, site.language, playbook),
     output: Output.object({ schema: generationSchema }),
     maxOutputTokens: 8000,
     async onError({ error }) {
@@ -104,10 +115,11 @@ export async function POST(request: Request, context: RouteContext<"/api/sites/[
         await refund();
         return;
       }
-      const spec = normalizeSpec(output.site);
-      await store.saveSpec(id, spec);
+      const brief = normalizeBrief(output.brief, site.brief);
+      const spec = normalizeSpec(output.site, brief);
+      await store.saveSpec(id, spec, brief);
       await store.addMessage(id, { role: "assistant", content: output.reply.trim() || "Done." });
-      console.info("generate: saved", { site: id, model: model.id, editing, usage });
+      console.info("generate: saved", { site: id, model: model.id, editing, playbook: playbookId, usage });
     },
   });
 

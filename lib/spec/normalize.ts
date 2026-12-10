@@ -1,4 +1,4 @@
-import { CTA_ACTIONS, type Cta, type Section, type SiteSpec } from "./schema";
+import { CTA_ACTIONS, type Brief, type Cta, type Section, type SiteSpec } from "./schema";
 import { THEMES, type ThemeId } from "./themes";
 
 /*
@@ -156,18 +156,22 @@ function normalizeSection(raw: unknown, contact: SiteSpec["contact"]): Section |
   }
 }
 
-export function normalizeSpec(raw: unknown): SiteSpec {
+export function normalizeSpec(raw: unknown, brief?: Brief | null): SiteSpec {
   const r = isObj(raw) ? raw : {};
   const c = isObj(r.contact) ? r.contact : {};
+  const known = brief?.contact;
+  const email = (v: unknown) =>
+    typeof v === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? v.trim() : undefined;
+  // Contact details in the brief always reach the site, even if the model left them out.
   const contact: SiteSpec["contact"] = {
-    phone: cleanPhone(c.phone),
-    whatsapp: cleanPhone(c.whatsapp),
-    email: typeof c.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email.trim()) ? c.email.trim() : undefined,
-    address: str(c.address, 160),
-    hours: str(c.hours, 120),
+    phone: cleanPhone(c.phone) ?? cleanPhone(known?.phone),
+    whatsapp: cleanPhone(c.whatsapp) ?? cleanPhone(known?.whatsapp),
+    email: email(c.email) ?? email(known?.email),
+    address: str(c.address, 160) ?? str(known?.address, 160),
+    hours: str(c.hours, 120) ?? str(known?.hours, 120),
   };
 
-  const name = str(r.name, 60) ?? "Your business";
+  const name = str(r.name, 60) ?? brief?.name ?? brief?.workingName ?? "Your business";
   let sections = list(r.sections, 9, (s) => normalizeSection(s, contact));
 
   // Exactly one hero, first.
@@ -204,4 +208,44 @@ export function normalizeSpec(raw: unknown): SiteSpec {
     contact,
     sections,
   };
+}
+
+const strList = (v: unknown, max: number, len: number) => list(v, max, (x) => str(x, len));
+
+/** Clamps the business brief the model returns. Never throws. */
+export function normalizeBrief(raw: unknown, previous?: Brief | null): Brief {
+  const r = isObj(raw) ? raw : {};
+  const c = isObj(r.contact) ? r.contact : {};
+  const prev = previous ?? null;
+  const offerings = list(r.offerings, 30, (o) => {
+    if (!isObj(o)) return undefined;
+    const name = str(o.name, 60);
+    return name ? { name, price: str(o.price, 32), confirmed: o.confirmed === true } : undefined;
+  });
+  const keep = <T,>(value: T | undefined, old: T | undefined) => value ?? old;
+  return {
+    name: keep(str(r.name, 60), prev?.name),
+    workingName: str(r.workingName, 60) ?? prev?.workingName ?? "Your business",
+    category: str(r.category, 60) ?? prev?.category ?? "small business",
+    city: keep(str(r.city, 60), prev?.city),
+    area: keep(str(r.area, 80), prev?.area),
+    offerings: offerings.length ? offerings : (prev?.offerings ?? []),
+    contact: {
+      // A contact detail, once given, is never silently dropped.
+      phone: cleanPhone(c.phone) ?? prev?.contact.phone,
+      whatsapp: cleanPhone(c.whatsapp) ?? prev?.contact.whatsapp,
+      email: keep(str(c.email, 120), prev?.contact.email),
+      address: keep(str(c.address, 160), prev?.contact.address),
+      hours: keep(str(c.hours, 120), prev?.contact.hours),
+    },
+    facts: strList(r.facts, 20, 200),
+    style: strList(r.style, 10, 120),
+    assumptions: strList(r.assumptions, 10, 160),
+    missing: strList(r.missing, 6, 80),
+  };
+}
+
+/** Quick replies for the chat, from the model. */
+export function normalizeSuggestions(raw: unknown): string[] {
+  return strList(raw, 3, 80);
 }

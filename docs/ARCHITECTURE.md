@@ -85,6 +85,16 @@ Flow: the dashboard composer calls `createSite` (server action), which stores th
 
 Known gaps: no sign-in (cookie ownership only), no rate limiting on generation, no photo uploads, edits regenerate the full spec (simple but costs more than diffs), and opening the builder twice while the first build runs can start two builds.
 
+## Context engineering (how a turn is built)
+
+Each generation returns `{ reply, brief, site, suggestions }` (`lib/spec/schema.ts`).
+
+- **Brief = memory.** A structured record of the business (name or working name, category, city and area, offerings marked confirmed or assumed, contact, facts the owner stated, style wishes, assumptions, missing details). It's saved on the site (`sites.brief`) and sent back on every turn, so details survive however long the chat gets. `normalizeBrief` never drops a contact detail once given, and `normalizeSpec` copies brief contacts onto the site.
+- **System prompt** (cached): role, how a turn works, themes, and `skills/rules`, `skills/copy`, `skills/styles`. Draft-first: a specific site every time, working names and typical items allowed as marked assumptions, never invented phone numbers, prices, years or reviews.
+- **Per request**: the brief, the current site, the last 10 chat messages, the owner's message fenced in `<owner_message>`, and one playbook from `skills/playbooks` picked by keywords (`lib/llm/playbooks.ts`).
+- **Models**: Sonnet 5.5 builds, Haiku 5.5 edits. If Haiku's redesigns aren't good enough, route style or redesign requests to Sonnet at a higher credit cost.
+- **Suggestions**: 2 or 3 tappable next steps from the model. Ones ending in "…" fill the input; others send at once.
+
 ## Pricing and payments (v1)
 
 All prices and credit costs live in `lib/billing/plans.ts`; change them there only.

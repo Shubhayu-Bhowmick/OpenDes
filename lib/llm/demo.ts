@@ -80,7 +80,19 @@ export function demoGeneration(message: string, language: SiteSpec["language"]):
   return {
     reply:
       "Demo mode: this draft was made from a template because no AI key is set. Add ANTHROPIC_API_KEY to .env.local for real generation.",
+    brief: {
+      workingName: name,
+      category: kind?.theme ?? "small business",
+      city,
+      offerings: (kind?.offerings ?? []).map((n) => ({ name: n, confirmed: false })),
+      contact: { phone, whatsapp: wantsWhatsApp ? phone : undefined },
+      facts: [],
+      style: [],
+      assumptions: ["demo template"],
+      missing: phone ? ["business name"] : ["business name", "phone number"],
+    },
     site,
+    suggestions: phone ? ["Our shop is called …"] : ["Our shop is called …", "Our phone number is …"],
   };
 }
 

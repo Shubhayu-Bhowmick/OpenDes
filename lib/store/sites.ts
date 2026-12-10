@@ -1,7 +1,7 @@
 import "server-only";
 import { neon } from "@neondatabase/serverless";
 import { nanoid } from "nanoid";
-import type { SiteSpec } from "@/lib/spec/schema";
+import type { Brief, SiteSpec } from "@/lib/spec/schema";
 
 /*
   Sites and their chat history.
@@ -21,6 +21,8 @@ export type Site = {
   language: Language;
   slug: string | null;
   spec: SiteSpec | null;
+  /** What we know about the business: the builder's memory between turns. */
+  brief: Brief | null;
   publishedSpec: SiteSpec | null;
   publishedAt: string | null;
   createdAt: string;
@@ -37,7 +39,7 @@ interface Store {
   createSite(ownerId: string, firstMessage: string, language: Language): Promise<string>;
   getSite(id: string): Promise<Site | null>;
   listSites(ownerId: string): Promise<SiteSummary[]>;
-  saveSpec(id: string, spec: SiteSpec): Promise<void>;
+  saveSpec(id: string, spec: SiteSpec, brief?: Brief | null): Promise<void>;
   addMessage(siteId: string, message: Message): Promise<void>;
   getMessages(siteId: string): Promise<Message[]>;
   publish(id: string, slug: string): Promise<void>;
@@ -66,6 +68,7 @@ function neonStore(url: string): Store {
         updated_at timestamptz NOT NULL DEFAULT now()
       )`;
       await sql`CREATE INDEX IF NOT EXISTS sites_owner_idx ON sites (owner_id, updated_at DESC)`;
+      await sql`ALTER TABLE sites ADD COLUMN IF NOT EXISTS brief jsonb`;
       await sql`CREATE TABLE IF NOT EXISTS site_messages (
         id bigserial PRIMARY KEY,
         site_id text NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
@@ -90,6 +93,7 @@ function neonStore(url: string): Store {
     language: r.language as Language,
     slug: (r.slug as string) ?? null,
     spec: (r.spec as SiteSpec) ?? null,
+    brief: (r.brief as Brief) ?? null,
     publishedSpec: (r.published_spec as SiteSpec) ?? null,
     publishedAt: iso(r.published_at),
     createdAt: iso(r.created_at)!,
@@ -123,9 +127,11 @@ function neonStore(url: string): Store {
         theme: (r.theme as string) ?? null,
       }));
     },
-    async saveSpec(id, spec) {
+    async saveSpec(id, spec, brief) {
       await ensure();
-      await sql`UPDATE sites SET spec = ${JSON.stringify(spec)}::jsonb, name = ${spec.name}, updated_at = now() WHERE id = ${id}`;
+      await sql`UPDATE sites SET spec = ${JSON.stringify(spec)}::jsonb,
+        brief = COALESCE(${brief ? JSON.stringify(brief) : null}::jsonb, brief),
+        name = ${spec.name}, updated_at = now() WHERE id = ${id}`;
     },
     async addMessage(siteId, message) {
       await ensure();
@@ -169,7 +175,7 @@ function memoryStore(): Store {
       const id = nanoid(12);
       const t = now();
       db.sites.set(id, {
-        id, ownerId, name: "", language, slug: null, spec: null,
+        id, ownerId, name: "", language, slug: null, spec: null, brief: null,
         publishedSpec: null, publishedAt: null, createdAt: t, updatedAt: t,
       });
       db.messages.set(id, [{ role: "user", content: firstMessage }]);
@@ -185,9 +191,12 @@ function memoryStore(): Store {
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map((s) => ({ id: s.id, name: s.name, slug: s.slug, publishedAt: s.publishedAt, updatedAt: s.updatedAt, theme: s.spec?.theme ?? null }));
     },
-    async saveSpec(id, spec) {
+    async saveSpec(id, spec, brief) {
       const site = db.sites.get(id);
-      if (site) Object.assign(site, { spec: structuredClone(spec), name: spec.name, updatedAt: now() });
+      if (site) {
+        Object.assign(site, { spec: structuredClone(spec), name: spec.name, updatedAt: now() });
+        if (brief) site.brief = structuredClone(brief);
+      }
     },
     async addMessage(siteId, message) {
       db.messages.get(siteId)?.push(message);

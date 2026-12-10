@@ -31,7 +31,7 @@ import { CREDIT_COST } from "@/lib/billing/plans";
 import { CheckoutDialog, type CheckoutMode } from "./checkout-dialog";
 import { LogoMark } from "@/components/brand/logo";
 import { SiteRenderer } from "@/components/sections/site-renderer";
-import { normalizeSpec } from "@/lib/spec/normalize";
+import { normalizeSpec, normalizeSuggestions } from "@/lib/spec/normalize";
 import { generationSchema, type PartialSite, type SiteSpec } from "@/lib/spec/schema";
 import { getTheme } from "@/lib/spec/themes";
 
@@ -65,12 +65,8 @@ const SECTION_LABELS: Record<string, string> = {
   cta: "Call to action",
 };
 
-const SUGGESTIONS = [
-  "Add my phone number: ",
-  "Make it feel more premium",
-  "Write it in Hindi and English",
-  "Add a price list: ",
-];
+/** Shown until the model offers its own next steps. */
+const DEFAULT_SUGGESTIONS = ["Our shop is called …", "Our phone number is …", "Make it feel more premium"];
 
 /* ---------- small pieces ---------- */
 
@@ -182,6 +178,8 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   const [publishing, startPublish] = useTransition();
   const [billing, setBilling] = useState(initial.billing);
   const [checkout, setCheckout] = useState<CheckoutMode | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>(DEFAULT_SUGGESTIONS);
+  const input_ = useRef<HTMLTextAreaElement>(null);
   const [notice, setNotice] = useState<{ tone: "good" | "bad" | "wait"; text: string } | null>(null);
 
   const pending = useRef<{ message?: string; resume: boolean } | null>(null);
@@ -201,6 +199,8 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
       }
       void getBillingState().then(setBilling);
       setSpec(normalizeSpec(result.site));
+      const next = normalizeSuggestions(result.suggestions);
+      setSuggestions(next.length ? next : DEFAULT_SUGGESTIONS);
       setMessages((list) => [...list, { role: "assistant", content: result.reply?.trim() || "Done." }]);
       if (published) setDirty(true);
     },
@@ -263,8 +263,22 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     return false;
   }
 
-  function send() {
-    const text = input.trim();
+  function applySuggestion(text: string) {
+    if (text.endsWith("…")) {
+      // The owner finishes the sentence.
+      setInput(`${text.slice(0, -1).trimEnd()} `);
+      setTimeout(() => {
+        const node = input_.current;
+        node?.focus();
+        node?.setSelectionRange(node.value.length, node.value.length);
+      }, 0);
+    } else {
+      send(text);
+    }
+  }
+
+  function send(preset?: string) {
+    const text = (preset ?? input).trim();
     if (!text || isLoading) return;
     if (!hasCredits(spec ? "edit" : "build")) return;
     setMessages((list) => [...list, { role: "user", content: text }]);
@@ -368,14 +382,14 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
       <div className="border-t border-line p-3">
         {!isLoading && spec ? (
           <div className="mb-2.5 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-            {SUGGESTIONS.map((s) => (
+            {suggestions.map((s) => (
               <button
                 key={s}
                 type="button"
-                onClick={() => setInput(s)}
+                onClick={() => applySuggestion(s)}
                 className="shrink-0 rounded-full border border-line px-3 py-1 text-[13px] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
               >
-                {s.replace(/: $/, "")}
+                {s}
               </button>
             ))}
           </div>
@@ -385,6 +399,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             Ask for a change
           </label>
           <textarea
+            ref={input_}
             id="builder-input"
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -399,7 +414,7 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             <span className="px-1.5 text-[12.5px] text-fg-subtle">Enter to send</span>
             <m.button
               type="button"
-              onClick={send}
+              onClick={() => send()}
               whileTap={{ scale: 0.9 }}
               aria-label="Send"
               disabled={isLoading || !input.trim()}

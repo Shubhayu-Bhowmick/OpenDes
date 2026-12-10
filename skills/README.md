@@ -2,10 +2,17 @@
 
 Design and writing knowledge the generator reads on every request. Plain markdown, so anyone can improve it without touching code.
 
-- `rules/`: hard rules. `truth.md` (never invent facts), `structure.md` (which sections, in what order), `editing.md` (how to apply chat changes).
-- `copy/`: how to write. `writing.md` covers tone, banned phrases and Hindi/English.
-- `styles/`: extra notes on themes. The theme list itself is generated from `lib/spec/themes.ts`, so colours and fonts live in one place.
+- `rules/`: how the model must behave.
+  - `facts.md`: what it may write (product descriptions, working names, typical items marked as assumptions) and what it may never invent (phone numbers, prices, years, reviews).
+  - `memory.md`: how to keep the business brief complete from turn to turn.
+  - `structure.md`: which sections, in what order.
+  - `editing.md`: how to apply chat changes without losing content.
+- `copy/writing.md`: tone, banned phrases, Hindi and English.
+- `styles/choosing.md`: picking a theme. The theme list itself comes from `lib/spec/themes.ts`.
+- `playbooks/`: one file per kind of business (food, professional, education, health, beauty, retail, startup, general).
 
-`lib/llm/prompt.ts` loads every `.md` file here (except this README) in a fixed order and puts them in the system prompt. The prompt is identical across requests, so Anthropic prompt caching makes it cheap after the first call.
+How they're used (`lib/llm/prompt.ts`):
+- `rules/`, `copy/` and `styles/` go into the system prompt. It's identical on every request, so Anthropic's prompt caching makes it cheap after the first call.
+- One playbook goes into each request, picked by keywords from the business category and the owner's messages (`lib/llm/playbooks.ts`).
 
-To add knowledge, add a markdown file. Keep files short and specific: the model follows concrete rules better than long essays.
+To add knowledge, add or edit a markdown file. Keep files short and specific: the model follows concrete rules and examples better than long essays. New playbooks also need a keyword line in `lib/llm/playbooks.ts`.

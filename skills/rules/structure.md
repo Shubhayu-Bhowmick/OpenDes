@@ -3,7 +3,7 @@
 Visitors arrive on a phone, often from a WhatsApp link or Google Maps. They want three things fast: what is this, is it for me, how do I reach them.
 
 - Start with a hero. Its primary button is the main way customers act: "Order on WhatsApp" for food and shops, "Book a free demo" for classes, "Book an appointment" for clinics and salons, "Call now" for urgent services. Only use whatsapp or call when there is a number; otherwise use "contact".
-- 4 to 7 sections in total. Fewer, better sections beat many thin ones.
+- 4 to 7 sections in total. Fewer, better sections beat many thin ones. Follow the playbook for this kind of business when one is given.
 - Good orders:
   - Shop or food: hero, offerings (menu), highlights, about, contact.
   - Service firm (CA, lawyer, agency): hero, offerings (cards), steps, faq, contact.

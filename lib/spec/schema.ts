@@ -112,8 +112,43 @@ export const sectionSchema = z.discriminatedUnion("type", [
   ctaSection,
 ]);
 
+/*
+  The business brief: everything we know about the business, kept up to date
+  on every turn and sent back on the next. It is the builder's memory, so a
+  detail mentioned once is never lost, however long the chat gets.
+*/
+export const briefSchema = z.object({
+  name: z.string().optional().describe("The business name exactly as the owner wrote it. Leave out if they haven't said."),
+  workingName: z
+    .string()
+    .describe("Name used on the site: the owner's name if given, else a short provisional name from what they sell and where, e.g. 'Mysore Pak House'."),
+  category: z.string().describe("What kind of business, in a few words, e.g. 'sweet shop', 'CA firm', 'physics coaching'."),
+  city: z.string().optional(),
+  area: z.string().optional().describe("Neighbourhood or landmark, e.g. 'Jayanagar 4th Block'."),
+  offerings: z
+    .array(
+      z.object({
+        name: z.string(),
+        price: z.string().optional().describe("Only a price the owner gave."),
+        confirmed: z.boolean().describe("true if the owner named it, false if you suggested it as typical."),
+      }),
+    )
+    .describe("Products or services. Keep everything the owner named."),
+  contact: z.object({
+    phone: z.string().optional(),
+    whatsapp: z.string().optional(),
+    email: z.string().optional(),
+    address: z.string().optional(),
+    hours: z.string().optional(),
+  }),
+  facts: z.array(z.string()).describe("Things the owner said about the business: quality, history, delivery, audience, anything specific."),
+  style: z.array(z.string()).describe("The owner's wishes about look, tone and language, e.g. 'premium', 'darker', 'Hindi headings'."),
+  assumptions: z.array(z.string()).describe("Things you assumed and the owner should confirm, e.g. 'working name', 'typical sweets added'."),
+  missing: z.array(z.string()).describe("The most useful details still missing, most important first, e.g. 'shop name', 'phone number', 'area'."),
+});
+
 export const siteSchema = z.object({
-  name: z.string().describe("Business name exactly as the user wrote it."),
+  name: z.string().describe("The brief's workingName."),
   tagline: z.string().describe("Under 8 words, used in the browser tab and footer."),
   city: z.string().optional(),
   language: z.enum(["en", "hi", "both"]),
@@ -132,14 +167,19 @@ export const siteSchema = z.object({
 export const generationSchema = z.object({
   reply: z
     .string()
-    .describe("One or two short sentences to the owner: what you built or changed, and the single most useful missing detail to ask for."),
+    .describe("Two or three short sentences to the owner: what you built or changed, what you assumed, and the one or two details that would improve the site most."),
+  brief: briefSchema,
   site: siteSchema,
+  suggestions: z
+    .array(z.string())
+    .describe("2 or 3 short next steps the owner can tap, in the owner's voice. End with '…' when the owner must finish the sentence, e.g. 'Our shop is called …', 'Our phone number is …', 'Show prices as a menu'."),
 });
 
 export type Cta = z.infer<typeof cta>;
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
 export type SiteSpec = z.infer<typeof siteSchema>;
+export type Brief = z.infer<typeof briefSchema>;
 export type Generation = z.infer<typeof generationSchema>;
 
 type DeepPartialObj<T> = { [K in keyof T]?: DeepPartial<T[K]> };

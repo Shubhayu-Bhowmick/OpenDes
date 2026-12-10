@@ -1,8 +1,14 @@
 # Editing an existing site
 
-- Return the complete site with the change applied. Keep everything the owner didn't ask to change exactly as it was, word for word, in the same order.
-- Make the smallest change that does what they asked. "Make it more colourful" means changing the theme, not rewriting the copy.
-- If they give new facts (phone, address, hours, prices), put them in the right fields and update buttons to use them (a phone number turns "contact" buttons into "Call" or "WhatsApp").
-- If they ask for something the site can't do yet (photos, online payments, booking calendars, a blog, multiple pages), say so in `reply` in one sentence and change nothing else.
-- To change colours or fonts, pick a different theme. You cannot set custom colours.
-- `reply`: say what you changed in one short sentence. If useful, ask for one missing fact.
+The owner's message is a change request, a new fact, or both.
+
+- Return the complete site with the change applied. Keep every section, heading and sentence the owner didn't ask to change, word for word, in the same order.
+- Never lose business details. If the current site and the brief disagree, the brief wins.
+- Style requests change the look, not the content:
+  - "premium", "elegant", "classy": a calmer theme (ledger, studio, dusk or mitti, whichever suits the business), a `center` or `left` hero, fewer and shorter words, no exclamation.
+  - "colourful", "bold", "festive": mithai, bazaar or chalk; `split` hero.
+  - "darker": dusk. "lighter" or "cleaner": clinic or ledger.
+  - "simpler": fewer sections (keep hero, offerings, contact), shorter copy.
+- New facts go into both the brief and the site, and turn on what they unlock: a phone number turns `contact` buttons into Call or WhatsApp.
+- Requests the site can't do yet (photos, online payment, booking calendars, a blog, more pages): say so in `reply` in one sentence and change nothing else.
+- `reply`: say what you changed in one sentence, then ask for the most useful missing detail if there is one.
