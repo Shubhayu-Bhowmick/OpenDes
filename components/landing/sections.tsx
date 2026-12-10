@@ -10,7 +10,9 @@ import { Subah } from "@/components/ambient/subah";
 import { Wordmark } from "@/components/brand/logo";
 import { ExampleCard } from "@/components/examples/example-card";
 import { EXAMPLES } from "@/components/examples/data";
-import { CREDIT_COST, CREDIT_PACKS, WELCOME_CREDITS, rupees } from "@/lib/billing/plans";
+import { Suspense } from "react";
+import { CREDIT_COST, PRICE_BOOK, WELCOME_CREDITS, formatPrice, packName, type Currency } from "@/lib/billing/plans";
+import { visitorCurrency } from "@/lib/geo";
 import { Faq } from "./faq";
 import { StartButton } from "./start-button";
 
@@ -139,13 +141,69 @@ export function Features() {
 
 /* ---------- Rates ---------- */
 
-const RATES = [
-  ["Build your site", `${WELCOME_CREDITS} credits to start, enough for one site and about 20 changes`, "Free"],
-  ["Publish on an OpenDes address", "hosting included, for as long as you keep the site", "Free"],
-  [CREDIT_PACKS[0].name, `a change uses ${CREDIT_COST.edit} credit, a new site ${CREDIT_COST.build}`, rupees(CREDIT_PACKS[0].amountPaise)],
-  [CREDIT_PACKS[1].name, "for bigger rewrites or several sites, credits never expire", rupees(CREDIT_PACKS[1].amountPaise)],
-  ["Use your own domain, .in or .com", "connect a domain you already own, coming soon", "Free"],
-] as const;
+function ratesFor(currency: Currency): [string, string, string][] {
+  const [small, large] = PRICE_BOOK[currency];
+  return [
+    ["Build your site", `${WELCOME_CREDITS} credits to start, enough for one site and about 20 changes`, "Free"],
+    ["Publish on an OpenDes address", "hosting included, for as long as you keep the site", "Free"],
+    [packName(small), `a change uses ${CREDIT_COST.edit} credit, a new site ${CREDIT_COST.build}`, formatPrice(small.price, currency)],
+    [packName(large), "for bigger rewrites or several sites, credits never expire", formatPrice(large.price, currency)],
+    ["Use your own domain", "connect a domain you already own, coming soon", "Free"],
+  ];
+}
+
+function RateRows({ rows }: { rows: [string, string, string][] }) {
+  return (
+    <ul className="divide-y divide-line">
+      {rows.map(([item, note, price]) => (
+        <li key={item} className="flex items-end gap-4 px-5 py-5 sm:px-6">
+          <div className="min-w-0">
+            <p className="text-[1.08rem] font-medium leading-snug">{item}</p>
+            <p className="mt-0.5 text-[14px] text-fg-subtle">{note}</p>
+          </div>
+          <span aria-hidden="true" className="mb-2 hidden min-w-6 flex-1 border-b border-dotted border-white/20 sm:block" />
+          <span className="ml-auto whitespace-nowrap text-[1.9rem] font-semibold leading-none tracking-[-0.03em]">
+            {price}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Prices in the visitor's currency: rupees in India, US dollars elsewhere. */
+async function LocalRates() {
+  const currency = await visitorCurrency();
+  return (
+    <>
+      <div className="rounded-[28px] border border-line bg-surface-1 p-2">
+        <RateRows rows={ratesFor(currency)} />
+      </div>
+      <p className="mt-4 px-2 text-[14px] text-fg-subtle">
+        {currency === "INR" ? "Prices in Indian rupees. " : "Prices in US dollars. "}
+        Launch prices, they may change before OpenDes opens.
+      </p>
+    </>
+  );
+}
+
+function RatesFallback() {
+  return (
+    <div className="rounded-[28px] border border-line bg-surface-1 p-2" aria-busy="true">
+      <ul className="divide-y divide-line">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <li key={i} className="flex items-end justify-between gap-4 px-5 py-5 sm:px-6">
+            <div className="space-y-2">
+              <div className="h-4 w-40 rounded bg-white/[0.06]" />
+              <div className="h-3 w-64 max-w-full rounded bg-white/[0.04]" />
+            </div>
+            <div className="h-7 w-16 rounded bg-white/[0.06]" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export function Rates() {
   return (
@@ -154,33 +212,14 @@ export function Rates() {
         <div className="lg:col-span-5">
           <Heading
             id="rates-title"
-            title="Simple rates, in rupees."
+            title="Simple rates."
             lead="Building, publishing and hosting are free, on our address or your own domain. You only pay for more changes by chat."
           />
         </div>
         <div className="lg:col-span-7">
-          <div className="rounded-[28px] border border-line bg-surface-1 p-2">
-            <ul className="divide-y divide-line">
-              {RATES.map(([item, note, price]) => (
-                <li key={item} className="flex items-end gap-4 px-5 py-5 sm:px-6">
-                  <div className="min-w-0">
-                    <p className="text-[1.08rem] font-medium leading-snug">{item}</p>
-                    <p className="mt-0.5 text-[14px] text-fg-subtle">{note}</p>
-                  </div>
-                  <span
-                    aria-hidden="true"
-                    className="mb-2 hidden min-w-6 flex-1 border-b border-dotted border-white/20 sm:block"
-                  />
-                  <span className="ml-auto text-[1.9rem] font-semibold leading-none tracking-[-0.03em]">
-                    {price}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="mt-4 px-2 text-[14px] text-fg-subtle">
-            Launch prices. They may change before OpenDes opens.
-          </p>
+          <Suspense fallback={<RatesFallback />}>
+            <LocalRates />
+          </Suspense>
         </div>
       </div>
     </section>

@@ -4,7 +4,8 @@ import { headers } from "next/headers";
 import { customAlphabet } from "nanoid";
 import { z } from "zod";
 import { creditBalance, creditsEnforced } from "@/lib/billing/credits";
-import { CREDIT_PACKS, payuAmount } from "@/lib/billing/plans";
+import { PRICE_BOOK, formatPrice, packName, payuAmount, type Currency, type Pack } from "@/lib/billing/plans";
+import { visitorCurrency } from "@/lib/geo";
 import { buildPaymentForm, payuEnabled, payuMode } from "@/lib/payments/payu";
 import { readOwnerId, ensureOwnerId } from "@/lib/owner";
 import { billingStore } from "@/lib/store/billing";
@@ -15,12 +16,18 @@ export type BillingState = {
   paymentsEnabled: boolean;
   testMode: boolean;
   balance: number;
+  /** Prices for the visitor's region, decided on the server from their country. */
+  currency: Currency;
+  packs: Pack[];
 };
 
 export async function getBillingState(): Promise<BillingState> {
   const owner = await readOwnerId();
   const enforced = creditsEnforced();
+  const currency = await visitorCurrency();
   return {
+    currency,
+    packs: PRICE_BOOK[currency],
     creditsEnforced: enforced,
     paymentsEnabled: payuEnabled(),
     testMode: payuMode() === "test",
@@ -36,11 +43,17 @@ const checkoutSchema = z.object({
   packId: z.string().optional(),
   name: z.string().trim().min(1, "Enter your name.").max(60),
   email: z.email("That email doesn't look right.").max(254),
-  phone: z
-    .string()
-    .transform((v) => v.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, ""))
-    .pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number.")),
+  phone: z.string().max(20),
 });
+
+/** Indian numbers become 10 digits; others keep their country code, digits only. */
+function cleanPhone(raw: string, currency: Currency): string | null {
+  const digits = raw.replace(/\D/g, "");
+  const indian = digits.replace(/^(91|0)(?=\d{10}$)/, "");
+  if (/^[6-9]\d{9}$/.test(indian)) return indian;
+  if (currency === "INR") return null;
+  return digits.length >= 8 && digits.length <= 15 ? digits : null;
+}
 
 export type CheckoutInput = z.input<typeof checkoutSchema>;
 export type CheckoutResult =
@@ -58,21 +71,33 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
   if (!payuEnabled()) return { ok: false, error: "Payments aren't set up on this server yet." };
   const parsed = checkoutSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check your details." };
-  const { kind, siteId, packId, name, email, phone } = parsed.data;
+  const { kind, siteId, packId, name, email, phone: rawPhone } = parsed.data;
 
   const owner = await ensureOwnerId();
   const site = await sites().getSite(siteId);
   if (!site || site.ownerId !== owner) return { ok: false, error: "Site not found." };
 
-  const pack = CREDIT_PACKS.find((p) => p.id === packId);
+  // The region comes from the request, never from the browser.
+  const currency = await visitorCurrency();
+  const phone = cleanPhone(rawPhone, currency);
+  if (!phone) {
+    return {
+      ok: false,
+      error: currency === "INR" ? "Enter a 10-digit mobile number." : "Enter your phone number with country code, like +1 415 555 0100.",
+    };
+  }
+  const pack = PRICE_BOOK[currency].find((p) => p.id === packId);
   if (!pack) return { ok: false, error: "Pick a credit pack." };
-  const product = `OpenDes ${pack.name}`;
-  const amountPaise = pack.amountPaise;
+  const product = `OpenDes ${packName(pack)}${currency === "INR" ? "" : ` (${formatPrice(pack.price, currency)})`}`;
+  const amountPaise = pack.chargePaise;
   const credits = pack.credits;
 
   const txnid = `od${newTxnId()}`;
   try {
-    await billingStore().createOrder({ txnid, ownerId: owner, kind, siteId, product, amountPaise, credits, name, email, phone });
+    await billingStore().createOrder({
+      txnid, ownerId: owner, kind, siteId, product, amountPaise, credits, name, email, phone,
+      currency, displayPrice: pack.price,
+    });
   } catch (error) {
     console.error("checkout: could not create order", error instanceof Error ? error.message : error);
     return { ok: false, error: "Couldn't start the payment. Try again in a minute." };

@@ -96,11 +96,13 @@ We charge only for what costs us money: **credits** for AI work. Building, publi
 | Building, previewing, publishing on an OpenDes address | Free, with 30 welcome credits per account |
 | A new site | 10 credits |
 | A change by chat | 1 credit |
-| 100 credits | ₹99 |
-| 200 credits | ₹179 |
+| 100 credits | ₹99 in India, $4.99 elsewhere (charged as ₹465) |
+| 200 credits | ₹179 in India, $8.99 elsewhere (charged as ₹837) |
 | Connecting your own domain | Free (planned, not built) |
 
 Credits never expire. Our cost: about ₹5 per new site (Sonnet 5.5) and under ₹0.50 per change (Haiku 5.5), plus PayU's fee (about 2% + 18% GST on the fee). Hosting a site on our address costs close to nothing (one cached page in our app).
+
+**Regions.** The visitor's country comes from Vercel's `x-vercel-ip-country` header (`lib/geo.ts`), read on the server only. India sees rupees; every other country sees US dollars (`PRICE_BOOK` in `lib/billing/plans.ts`). PayU India always charges in rupees, so each dollar price has a fixed rupee charge, set at about ₹93 to the dollar (December 2026). Checkout says so plainly. Orders record the currency and price shown as well as the rupee amount charged. The landing page rates stream in per visitor; the rest of the page stays static. To sell outside India for real, PayU must enable international cards and Dynamic Currency Conversion on the account (through the PayU account manager). Update the rupee charges if the dollar moves a lot.
 
 **Credits** are a ledger (`credit_ledger`). Generation charges before calling the model and refunds on failure. Credits apply when PayU is configured, and always in production. Locally without PayU keys everything is free.
 

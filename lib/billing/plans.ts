@@ -1,17 +1,21 @@
 /*
   Every price and credit cost in one place. Safe to import anywhere (no secrets).
-  Amounts are in paise to avoid rounding: 99900 = ₹999.00.
+  Money is in minor units (paise or cents) to avoid rounding.
 
   Our cost per action, roughly (December 2026 prices):
-  - a new site with Sonnet 5.5: about ₹5
-  - a change with Haiku 5.5: under ₹0.50
-  So 1 credit costs us at most about ₹0.50. Packs sell at ₹0.90 to ₹0.99
-  a credit: about 40 to 47% margin after PayU's fee, less if GST applies.
-  Credits never expire.
+  - a new site with Sonnet 5.5: about ₹5 ($0.06)
+  - a change with Haiku 5.5: under ₹0.50 ($0.005)
+  So 1 credit costs us at most about ₹0.50. Credits never expire.
 
   We charge only for what costs us money: AI work, as credits.
   Publishing is free, on an OpenDes address or on a domain the owner
   already has (custom domains and their SSL cost us nothing on Vercel Pro).
+
+  Regional prices: visitors in India see rupees, everyone else sees US
+  dollars. PayU India always charges in rupees, so each dollar price has a
+  fixed rupee charge (`chargePaise`). With PayU's Dynamic Currency
+  Conversion turned on, foreign cards are shown the amount in their own
+  currency. Update the rupee charges if the dollar moves a lot.
 */
 
 export const CREDIT_COST = {
@@ -24,20 +28,52 @@ export const CREDIT_COST = {
 /** Credits every new account gets once: one site plus about 20 changes. */
 export const WELCOME_CREDITS = 30;
 
-export const CREDIT_PACKS = [
-  { id: "credits-100", name: "100 credits", credits: 100, amountPaise: 9900 },
-  { id: "credits-200", name: "200 credits", credits: 200, amountPaise: 17900 },
-] as const;
+export type Currency = "INR" | "USD";
+export type PackId = "credits-100" | "credits-200";
 
-export type PackId = (typeof CREDIT_PACKS)[number]["id"];
+export type Pack = {
+  id: PackId;
+  credits: number;
+  /** Price shown to the visitor, in minor units of their currency. */
+  price: number;
+  /** What PayU actually charges, in paise. */
+  chargePaise: number;
+};
 
+/** Rate used to set the rupee charge for dollar prices (early December 2026). */
+export const USD_INR_RATE = 93;
 
-export function rupees(paise: number) {
-  const value = paise / 100;
-  return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: value % 1 === 0 ? 0 : 2 })}`;
+export const PRICE_BOOK: Record<Currency, Pack[]> = {
+  INR: [
+    { id: "credits-100", credits: 100, price: 9900, chargePaise: 9900 },
+    { id: "credits-200", credits: 200, price: 17900, chargePaise: 17900 },
+  ],
+  USD: [
+    { id: "credits-100", credits: 100, price: 499, chargePaise: 46500 },
+    { id: "credits-200", credits: 200, price: 899, chargePaise: 83700 },
+  ],
+};
+
+/** India pays in rupees; every other country sees US dollars. */
+export function currencyForCountry(country: string | null | undefined): Currency {
+  return country?.toUpperCase() === "IN" ? "INR" : "USD";
 }
 
-/** PayU wants a plain decimal amount, e.g. "999.00". */
+export function formatPrice(minor: number, currency: Currency) {
+  const value = minor / 100;
+  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: value % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+export function packName(pack: Pack) {
+  return `${pack.credits} credits`;
+}
+
+/** PayU wants a plain decimal rupee amount, e.g. "465.00". */
 export function payuAmount(paise: number) {
   return (paise / 100).toFixed(2);
 }

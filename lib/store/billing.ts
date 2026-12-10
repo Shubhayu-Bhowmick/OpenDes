@@ -33,7 +33,16 @@ interface BillingStore {
   grant(ownerId: string, credits: number, reason: string, ref: string): Promise<boolean>;
   /** Takes credits only if the balance covers it. */
   spend(ownerId: string, credits: number, reason: string): Promise<boolean>;
-  createOrder(order: Omit<Order, "status" | "payuId"> & { name: string; email: string; phone: string }): Promise<void>;
+  createOrder(
+    order: Omit<Order, "status" | "payuId"> & {
+      name: string;
+      email: string;
+      phone: string;
+      /** Currency and price the customer saw; amountPaise is what PayU charges. */
+      currency: string;
+      displayPrice: number;
+    },
+  ): Promise<void>;
   getOrder(txnid: string): Promise<Order | null>;
   /** Marks an order paid. Returns true only for the call that changed it. */
   markPaid(txnid: string, payuId: string | null): Promise<boolean>;
@@ -70,6 +79,8 @@ function neonBilling(url: string): BillingStore {
         created_at timestamptz NOT NULL DEFAULT now(),
         paid_at timestamptz
       )`;
+      await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'INR'`;
+      await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS display_price integer`;
     })().catch((error) => {
       ready = undefined;
       throw error;
@@ -114,8 +125,8 @@ function neonBilling(url: string): BillingStore {
     async createOrder(o) {
       await ensure();
       await sql`
-        INSERT INTO orders (txnid, owner_id, kind, site_id, product, amount_paise, credits, name, email, phone)
-        VALUES (${o.txnid}, ${o.ownerId}, ${o.kind}, ${o.siteId}, ${o.product}, ${o.amountPaise}, ${o.credits}, ${o.name}, ${o.email}, ${o.phone})`;
+        INSERT INTO orders (txnid, owner_id, kind, site_id, product, amount_paise, credits, name, email, phone, currency, display_price)
+        VALUES (${o.txnid}, ${o.ownerId}, ${o.kind}, ${o.siteId}, ${o.product}, ${o.amountPaise}, ${o.credits}, ${o.name}, ${o.email}, ${o.phone}, ${o.currency}, ${o.displayPrice})`;
     },
     async getOrder(txnid) {
       await ensure();

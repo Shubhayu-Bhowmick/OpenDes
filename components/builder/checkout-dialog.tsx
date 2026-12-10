@@ -11,7 +11,7 @@ import {
 import { AnimatePresence, m } from "motion/react";
 import { Loader2, Lock, X } from "lucide-react";
 import { startCheckout } from "@/app/actions/billing";
-import { CREDIT_PACKS, rupees, type PackId } from "@/lib/billing/plans";
+import { formatPrice, packName, type Currency, type Pack, type PackId } from "@/lib/billing/plans";
 
 const SOFT = [0.22, 1, 0.36, 1] as const;
 const SAVED = "opendes:checkout-details";
@@ -46,16 +46,20 @@ export function CheckoutDialog({
   mode,
   siteId,
   testMode,
+  currency,
+  packs,
   onClose,
 }: {
   mode: CheckoutMode | null;
   siteId: string;
   testMode: boolean;
+  currency: Currency;
+  packs: Pack[];
   onClose: () => void;
 }) {
   const id = useId();
   const [details, setDetails] = useState({ name: "", email: "", phone: "" });
-  const [pack, setPack] = useState<PackId>(CREDIT_PACKS[0].id);
+  const [pack, setPack] = useState<PackId>(packs[0]?.id ?? "credits-100");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const first = useRef<HTMLInputElement>(null);
@@ -77,7 +81,7 @@ export function CheckoutDialog({
     };
   }, [mode, onClose]);
 
-  const amount = CREDIT_PACKS.find((p) => p.id === pack)?.amountPaise ?? 0;
+  const selected = packs.find((p) => p.id === pack) ?? packs[0];
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -150,7 +154,7 @@ export function CheckoutDialog({
                 aria-label="Credit pack"
                 className="mt-4 grid grid-cols-2 gap-2"
               >
-                {CREDIT_PACKS.map((p) => {
+                {packs.map((p) => {
                   const active = p.id === pack;
                   return (
                     <button
@@ -166,10 +170,10 @@ export function CheckoutDialog({
                       }`}
                     >
                       <span className="block text-[15px] font-semibold">
-                        {p.name}
+                        {packName(p)}
                       </span>
                       <span className="mt-1 block text-[1.4rem] font-semibold tracking-[-0.02em]">
-                        {rupees(p.amountPaise)}
+                        {formatPrice(p.price, currency)}
                       </span>
                     </button>
                   );
@@ -230,6 +234,7 @@ export function CheckoutDialog({
                     inputMode="tel"
                     required
                     autoComplete="tel"
+                    placeholder={currency === "INR" ? "98765 43210" : "+1 415 555 0100"}
                     value={details.phone}
                     onChange={(e) =>
                       setDetails((d) => ({ ...d, phone: e.target.value }))
@@ -254,12 +259,20 @@ export function CheckoutDialog({
                 {pending ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 ) : null}
-                Pay {rupees(amount)}
+                Pay {selected ? formatPrice(selected.price, currency) : ""}
               </m.button>
               <p className="flex items-center justify-center gap-1.5 pt-1 text-[12.5px] text-fg-subtle">
                 <Lock className="size-3.5 shrink-0" aria-hidden="true" />
-                Secure payment on PayU: UPI, cards or netbanking
+                {currency === "INR"
+                  ? "Secure payment on PayU: UPI, cards or netbanking"
+                  : "Secure card payment on PayU"}
               </p>
+              {currency !== "INR" && selected ? (
+                <p className="text-center text-[12.5px] leading-snug text-fg-subtle">
+                  PayU, our payment partner in India, charges this as{" "}
+                  {formatPrice(selected.chargePaise, "INR")}. Your card shows it in your own currency.
+                </p>
+              ) : null}
               {testMode ? (
                 <p className="text-center text-[12px]">
                   <span className="whitespace-nowrap rounded-full bg-haldi/15 px-2 py-0.5 text-haldi">

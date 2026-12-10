@@ -648,6 +648,8 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
         mode={checkout}
         siteId={initial.id}
         testMode={billing.testMode}
+        currency={billing.currency}
+        packs={billing.packs}
         onClose={() => setCheckout(null)}
       />
 
