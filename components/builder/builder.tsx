@@ -1,9 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import Link from "next/link";
 import { AnimatePresence, m } from "motion/react";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowUp,
   Check,
@@ -31,7 +42,8 @@ import { parseOutput, splitStream, type FinalResult, type PlanSummary } from "@/
 import { CheckoutDialog, type CheckoutMode } from "./checkout-dialog";
 import { PreviewFrame, type PreviewReport } from "./preview-frame";
 
-type Message = { role: "user" | "assistant"; content: string };
+/** `note` is a small line under a reply in this session, e.g. problems fixed before saving. */
+type Message = { role: "user" | "assistant"; content: string; note?: string };
 type Device = "phone" | "desktop";
 type Pane = "preview" | "code";
 
@@ -166,116 +178,120 @@ const safeParse = (text: string): unknown => {
   }
 };
 
-function PlanCard({ plan }: { plan: PlanSummary }) {
+/** Who's speaking, above each OpenDes reply. */
+function Speaker() {
   return (
-    <m.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: SOFT }}
-      className="mt-2 rounded-[12px] bg-bg/50 p-3 ring-1 ring-line"
-    >
-      <p className="text-[13.5px] font-semibold text-fg">“{plan.name}”</p>
-      <p className="mt-1 text-[12.5px] leading-relaxed text-fg-muted">{plan.idea}</p>
-      <div className="mt-2.5 flex items-center gap-2">
-        <span className="flex -space-x-1">
-          {plan.palette.slice(0, 6).map((hex) => (
-            <span key={hex} className="size-4 rounded-full ring-2 ring-surface-2" style={{ background: hex }} />
+    <p className="mb-1.5 flex items-center gap-2 text-[13px] font-medium text-fg-subtle">
+      <LogoMark className="size-4" />
+      OpenDes
+    </p>
+  );
+}
+
+function PlanLine({ plan }: { plan: PlanSummary }) {
+  const font = plan.display?.replace(/\s*\(.*\)$/, "");
+  return (
+    <div className="mt-1.5">
+      <p className="flex items-center gap-2 text-[13.5px] text-fg-muted">
+        <span className="flex shrink-0 -space-x-1" aria-hidden="true">
+          {plan.palette.slice(0, 5).map((hex) => (
+            <span key={hex} className="size-3.5 rounded-full ring-2 ring-bg" style={{ background: hex }} />
           ))}
         </span>
-        {plan.display ? <span className="truncate text-[12px] text-fg-subtle">{plan.display.replace(/\s*\(.*\)$/, "")}</span> : null}
-      </div>
-    </m.div>
+        <span className="truncate">
+          “{plan.name}”{font ? <span className="text-fg-subtle">, set in {font}</span> : null}
+        </span>
+      </p>
+      <p className="mt-1 text-[13px] leading-relaxed text-fg-subtle">{plan.idea}</p>
+    </div>
   );
 }
 
 function CodeTail({ code }: { code: string }) {
   // The last few lines being written, so the owner can see real work happening.
-  const lines = code.slice(-600).split("\n").slice(-8);
+  const lines = code.slice(-500).split("\n").slice(-6);
   return (
-    <div className="relative mt-3 flex h-[112px] flex-col justify-end overflow-hidden rounded-[12px] bg-[#0b0c12] px-3 py-2.5 ring-1 ring-white/[0.06]">
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-8 bg-gradient-to-b from-[#0b0c12] to-transparent" />
-      <pre className="whitespace-pre-wrap break-all font-mono text-[11px] leading-[1.55] text-[#9da3c7]">
-        {lines.join("\n").trimStart()}
-        <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-haldi align-middle" />
-      </pre>
-    </div>
+    <pre className="mt-2 h-[92px] overflow-hidden whitespace-pre-wrap break-all rounded-[10px] bg-surface-1 px-3 py-2 font-mono text-[11px] leading-[1.6] text-fg-subtle ring-1 ring-line [mask-image:linear-gradient(to_bottom,transparent,black_40%)]">
+      {lines.join("\n").trimStart()}
+      <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-fg-muted align-middle" />
+    </pre>
   );
 }
 
-function RunCard({ run }: { run: Run }) {
+/** A build or change in progress, written as an OpenDes turn: the steps reached so far. */
+function RunTurn({ run }: { run: Run }) {
   const steps = STAGES[run.mode];
   const { index, fixing } = stageOf(run);
   const elapsed = useElapsed(run.startedAt);
   const writing = run.page !== null && index === 2 && run.mode !== "edit";
   return (
-    <m.div
-      initial={{ opacity: 0, y: 8, filter: "blur(6px)" }}
-      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      transition={{ duration: 0.4, ease: SOFT }}
-      className="rounded-[18px] border border-line bg-surface-2 p-4"
-      aria-live="polite"
-    >
-      <div className="flex items-center justify-between text-[12.5px] text-fg-subtle">
-        <span className="flex items-center gap-1.5">
-          <Sparkles className="size-3.5 text-haldi" aria-hidden="true" />
-          {run.mode === "build" ? "Building your site" : run.mode === "redesign" ? "Redesigning" : "Updating"}
-        </span>
-        <span className="tabular-nums">{elapsed}</span>
-      </div>
-
-      <ol className="mt-3 space-y-2.5">
-        {steps.map((step, i) => {
-          const done = i < index;
+    <div aria-live="polite">
+      <Speaker />
+      <ol className="space-y-2">
+        {steps.slice(0, index + 1).map((step, i) => {
           const current = i === index;
           const label = current && fixing ? "Fixing small problems" : step.label;
           return (
-            <li key={step.label} className="flex gap-3">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
-                {done ? (
-                  <m.span
-                    initial={{ scale: 0.4, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                    className="grid size-5 place-items-center rounded-full bg-mehndi/20 text-mehndi"
-                  >
-                    <Check className="size-3" strokeWidth={3} aria-hidden="true" />
-                  </m.span>
-                ) : current ? (
-                  <Loader2 className="size-4 animate-spin text-haldi" aria-hidden="true" />
+            <li key={step.label} className="flex gap-2.5">
+              <span className="mt-[3px] grid size-4 shrink-0 place-items-center">
+                {current ? (
+                  <Loader2 className="size-3.5 animate-spin text-fg-muted" aria-hidden="true" />
                 ) : (
-                  <span className="size-1.5 rounded-full bg-white/20" />
+                  <Check className="size-3.5 text-mehndi" strokeWidth={2.5} aria-hidden="true" />
                 )}
               </span>
               <div className="min-w-0 flex-1">
-                <p className={`text-[14px] ${current ? "font-medium text-fg" : done ? "text-fg-muted" : "text-fg-subtle"}`}>
+                <p className={`text-[14.5px] ${current ? "text-fg" : "text-fg-subtle"}`}>
                   {label}
+                  {current ? <span className="ml-2 text-[12.5px] tabular-nums text-fg-subtle">{elapsed}</span> : null}
                   {current && writing ? (
-                    <span className="ml-2 text-[12.5px] font-normal tabular-nums text-fg-subtle">
+                    <span className="ml-2 text-[12.5px] tabular-nums text-fg-subtle">
                       {((run.page?.length ?? 0) / 1000).toFixed(1)} KB
                     </span>
                   ) : null}
                   {current && run.mode === "edit" && run.edits > 0 ? (
-                    <span className="ml-2 text-[12.5px] font-normal text-fg-subtle">
+                    <span className="ml-2 text-[12.5px] text-fg-subtle">
                       {run.edits} {run.edits === 1 ? "edit" : "edits"}
                     </span>
                   ) : null}
                 </p>
-                {current && !(i === 1 && run.plan) ? <p className="mt-0.5 text-[12.5px] text-fg-subtle">{step.detail}</p> : null}
-                {i === 1 && run.plan && run.mode !== "edit" ? <PlanCard plan={run.plan} /> : null}
+                {current && !(i === 1 && run.plan) ? <p className="mt-0.5 text-[13px] text-fg-subtle">{step.detail}</p> : null}
+                {i === 1 && run.plan && run.mode !== "edit" ? <PlanLine plan={run.plan} /> : null}
                 {current && writing && run.page ? <CodeTail code={run.page} /> : null}
               </div>
             </li>
           );
         })}
       </ol>
-
       {run.notice ? (
-        <p role="status" className="mt-3 rounded-[10px] bg-haldi/10 px-3 py-2 text-[13px] text-haldi">
+        <p role="status" className="mt-2.5 text-[13.5px] text-haldi">
           {run.notice}
         </p>
       ) : null}
-      {run.reply ? <p className="mt-3 border-t border-line pt-3 text-[14px] text-fg-muted">{run.reply}</p> : null}
-    </m.div>
+      {run.reply ? <p className="mt-3 text-[15px] leading-relaxed text-fg">{run.reply}</p> : null}
+    </div>
+  );
+}
+
+const CHAT_WIDTH = { min: 300, max: 720, initial: 400, key: "opendes.chatWidth" };
+/** The preview always keeps at least this much room. */
+const PREVIEW_MIN = 480;
+
+function clampChat(width: number) {
+  const roomy = typeof window === "undefined" ? CHAT_WIDTH.max : window.innerWidth - PREVIEW_MIN;
+  return Math.round(Math.min(Math.max(width, CHAT_WIDTH.min), Math.max(CHAT_WIDTH.min, Math.min(CHAT_WIDTH.max, roomy))));
+}
+
+/** True on screens wide enough for chat and preview side by side. */
+function useWide() {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia("(min-width: 1024px)");
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia("(min-width: 1024px)").matches,
+    () => true,
   );
 }
 
@@ -342,6 +358,13 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [versions, setVersions] = useState<VersionRow[] | null>(null);
   const [restoring, startRestore] = useTransition();
+
+  const [chatWidth, setChatWidth] = useState(CHAT_WIDTH.initial);
+  const [dragging, setDragging] = useState(false);
+  const [frameWidth, setFrameWidth] = useState(0);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const drag = useRef<{ x: number; width: number; last: number } | null>(null);
+  const wide = useWide();
 
   const started = useRef(false);
   const chatEnd = useRef<HTMLDivElement>(null);
@@ -437,17 +460,19 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
       }
       const result = final;
       if (result.html) setHtml(result.html);
-      setMessages((list) => [...list, { role: "assistant", content: result.reply }]);
+      const fixed = result.repaired.length;
+      setMessages((list) => [
+        ...list,
+        {
+          role: "assistant",
+          content: result.reply,
+          note: fixed ? `Found and fixed ${fixed === 1 ? "a small problem" : `${fixed} small problems`} before saving.` : undefined,
+        },
+      ]);
       setSuggestions(result.suggestions.length ? result.suggestions : DEFAULT_SUGGESTIONS);
       if (result.alternates?.length) setAlternates(result.alternates);
       setVersions(null);
       if (result.versionId && published) setDirty(true);
-      if (result.repaired.length) {
-        setNotice({
-          tone: "good",
-          text: `Checked and fixed ${result.repaired.length === 1 ? "a small problem" : `${result.repaired.length} small problems`} automatically.`,
-        });
-      }
     },
     [initial.id, billing.paymentsEnabled, published],
   );
@@ -478,6 +503,22 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     }, 300);
     return () => clearTimeout(timer);
   }, [initial.payment, initial.id]);
+
+  // The chat's width, as the owner last left it.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const saved = Number(localStorage.getItem(CHAT_WIDTH.key));
+        if (saved) setChatWidth(clampChat(saved));
+      } catch {}
+    }, 0);
+    const onResize = () => setChatWidth((w) => clampChat(w));
+    window.addEventListener("resize", onResize);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
 
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -608,6 +649,59 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
     send(`Please fix these problems on the page:\n- ${problems.join("\n- ")}`);
   }
 
+  /* ----- resizing chat and preview ----- */
+
+  // Saved only when the owner resizes, so loading the page never overwrites it.
+  function resizeTo(width: number) {
+    const next = clampChat(width);
+    setChatWidth(next);
+    try {
+      localStorage.setItem(CHAT_WIDTH.key, String(next));
+    } catch {}
+  }
+
+  function onSplitDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { x: event.clientX, width: chatWidth, last: chatWidth };
+    setDragging(true);
+  }
+
+  function onSplitMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drag.current) return;
+    drag.current.last = clampChat(drag.current.width + event.clientX - drag.current.x);
+    setChatWidth(drag.current.last);
+  }
+
+  function onSplitUp() {
+    if (!drag.current) return;
+    resizeTo(drag.current.last);
+    drag.current = null;
+    setDragging(false);
+  }
+
+  function onSplitKey(event: KeyboardEvent<HTMLDivElement>) {
+    const step = event.shiftKey ? 80 : 24;
+    const next =
+      event.key === "ArrowLeft" ? chatWidth - step
+      : event.key === "ArrowRight" ? chatWidth + step
+      : event.key === "Home" ? CHAT_WIDTH.min
+      : event.key === "End" ? CHAT_WIDTH.max
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    resizeTo(next);
+  }
+
+  // The page's width in the desktop preview, shown while dragging.
+  const screenRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => setFrameWidth(Math.round(entry.contentRect.width)));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   /* ----- what the preview shows ----- */
 
   const streamingPage = run?.page ?? null;
@@ -621,34 +715,47 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
 
   const chat = (
     <section aria-label="Chat" className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-5">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-5 sm:px-5">
         {messages.map((message, index) => (
           <m.div
             key={index}
-            initial={{ opacity: 0, y: 8, filter: "blur(4px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            transition={{ duration: 0.4, ease: SOFT }}
-            className={message.role === "user" ? "flex justify-end" : "flex justify-start"}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.25 }}
+            className={message.role === "user" ? "flex justify-end" : ""}
           >
-            <p
-              className={`max-w-[88%] whitespace-pre-wrap rounded-[18px] px-4 py-2.5 text-[15px] leading-relaxed ${
-                message.role === "user" ? "rounded-br-[6px] bg-surface-3 text-fg" : "rounded-bl-[6px] text-fg-muted"
-              }`}
-            >
-              {message.content}
-            </p>
+            {message.role === "user" ? (
+              <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-[18px] bg-surface-2 px-4 py-2.5 text-[15px] leading-relaxed text-fg ring-1 ring-line">
+                {message.content}
+              </p>
+            ) : (
+              <>
+                <Speaker />
+                <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-fg">{message.content}</p>
+                {message.note ? (
+                  <p className="mt-2 flex items-center gap-1.5 text-[13px] text-fg-subtle">
+                    <Check className="size-3.5 text-mehndi" strokeWidth={2.5} aria-hidden="true" />
+                    {message.note}
+                  </p>
+                ) : null}
+              </>
+            )}
           </m.div>
         ))}
 
-        {run ? <RunCard run={run} /> : null}
+        {run ? <RunTurn run={run} /> : null}
 
         {failed ? (
-          <div role="alert" className="rounded-[16px] border border-destructive/30 bg-destructive/10 p-4 text-[14px] text-fg">
-            {failed.text}
+          <div role="alert">
+            <Speaker />
+            <p className="flex gap-2 text-[15px] leading-relaxed text-fg">
+              <AlertCircle className="mt-[3px] size-4 shrink-0 text-destructive" aria-hidden="true" />
+              <span>{failed.text}</span>
+            </p>
             <button
               type="button"
               onClick={() => void go(html === null ? { resume: true, mode: "build" } : failed.retry)}
-              className="mt-3 flex items-center gap-1.5 rounded-full bg-fg px-3.5 py-1.5 text-[13.5px] font-semibold text-bg"
+              className="ml-6 mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-line-strong px-3 py-1.5 text-[13.5px] text-fg transition-colors hover:bg-white/[0.05]"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
               Try again
@@ -658,14 +765,14 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
         <div ref={chatEnd} />
       </div>
 
-      <div className="border-t border-line p-3">
+      <div className="p-3 sm:px-4 sm:pb-4">
         {!busy && html ? (
-          <div className="mb-2.5 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+          <div className="mb-2.5 flex gap-1.5 overflow-x-auto pb-0.5 [mask-image:linear-gradient(to_right,black_88%,transparent)] [scrollbar-width:none]">
             {report ? (
               <button
                 type="button"
                 onClick={fixReported}
-                className="flex shrink-0 items-center gap-1.5 rounded-full border border-haldi/40 bg-haldi/10 px-3 py-1 text-[13px] text-haldi transition-colors hover:bg-haldi/20"
+                className="flex shrink-0 items-center gap-1.5 rounded-full border border-haldi/40 px-3 py-1.5 text-[13px] text-haldi transition-colors hover:bg-haldi/10"
               >
                 <Wrench className="size-3.5" aria-hidden="true" />
                 Fix {reportCount} preview {reportCount === 1 ? "issue" : "issues"}
@@ -680,9 +787,8 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
                   setAlternates((list) => list.filter((x) => x.name !== a.name));
                   send(`Redesign it in the "${a.name}" direction: ${a.idea}`);
                 }}
-                className="flex shrink-0 items-center gap-1.5 rounded-full border border-neel/40 bg-neel/10 px-3 py-1 text-[13px] text-fg transition-colors hover:bg-neel/20"
+                className="shrink-0 rounded-full border border-line-strong px-3 py-1.5 text-[13px] text-fg transition-colors hover:bg-white/[0.05]"
               >
-                <Sparkles className="size-3.5 text-haldi" aria-hidden="true" />
                 Try “{a.name}”
               </button>
             ))}
@@ -691,14 +797,14 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
                 key={s}
                 type="button"
                 onClick={() => applySuggestion(s)}
-                className="shrink-0 rounded-full border border-line px-3 py-1 text-[13px] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
+                className="shrink-0 rounded-full border border-line px-3 py-1.5 text-[13px] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
               >
                 {s}
               </button>
             ))}
           </div>
         ) : null}
-        <div className="rounded-[20px] border border-line-strong bg-surface-2 transition-[border-color,box-shadow] duration-300 focus-within:border-white/25 focus-within:shadow-[0_0_0_4px_rgba(74,88,255,0.15)]">
+        <div className="rounded-[18px] border border-line-strong bg-surface-1 transition-colors duration-200 focus-within:border-white/25">
           <label htmlFor="builder-input" className="sr-only">
             Ask for a change
           </label>
@@ -714,28 +820,27 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             placeholder={html ? "Ask for a change, or add details…" : "Designing your first version…"}
             className="block max-h-[10em] min-h-[3em] w-full resize-none bg-transparent px-4 pt-3 text-[15px] leading-[1.5] text-fg outline-none placeholder:text-fg-subtle [field-sizing:content] disabled:opacity-60"
           />
-          <div className="flex items-center justify-between px-2.5 pb-2.5">
-            <span className="px-1.5 text-[12.5px] text-fg-subtle">
+          <div className="flex items-center justify-between gap-3 px-2.5 pb-2.5">
+            <span className="truncate px-1.5 text-[12.5px] text-fg-subtle">
               {billing.beta
-                ? `Free beta · ${billing.beta.model}`
+                ? `Free beta, on ${billing.beta.model}`
                 : html && input.trim() && billing.creditsEnforced
                   ? `Uses ${CREDIT_COST[costOf(input)]} ${CREDIT_COST[costOf(input)] === 1 ? "credit" : "credits"}`
-                  : "Enter to send"}
+                  : "Enter to send, Shift+Enter for a new line"}
             </span>
-            <m.button
+            <button
               type="button"
               onClick={() => send()}
-              whileTap={{ scale: 0.9 }}
               aria-label="Send"
               disabled={busy || !input.trim()}
-              className="grid size-9 place-items-center rounded-full bg-fg text-bg transition-opacity disabled:opacity-30"
+              className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-bg transition-[opacity,transform] active:scale-90 disabled:opacity-25"
             >
               {busy ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               ) : (
                 <ArrowUp className="size-4" strokeWidth={2.5} aria-hidden="true" />
               )}
-            </m.button>
+            </button>
           </div>
         </div>
       </div>
@@ -745,22 +850,27 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
   /* ----- preview ----- */
 
   const editingWithoutPage = busy && run !== null && run.page === null && html !== null;
-  const phoneFrame = device === "phone" && pane === "preview";
+  // On a phone or tablet the page fills the screen: no frame inside a frame.
+  const phoneFrame = wide && device === "phone" && pane === "preview";
+  const radius = phoneFrame ? 46 : wide ? 16 : 0;
+  const lines = codeText ? codeText.split("\n") : [];
   const preview = (
     <section
       aria-label="Preview"
-      className="relative flex min-h-0 flex-1 flex-col items-stretch overflow-hidden bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:20px_20px] p-4 sm:p-6"
+      className={`relative flex min-h-0 flex-1 flex-col items-stretch overflow-hidden ${
+        wide ? "bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:20px_20px] p-6" : ""
+      }`}
     >
       <div className="flex min-h-0 flex-1 justify-center">
         <m.div
-          layout
+          layout={!dragging}
           transition={{ type: "spring", stiffness: 220, damping: 32 }}
-          style={{ borderRadius: phoneFrame ? 46 : 16 }}
-          className={`relative flex min-h-0 flex-col overflow-hidden bg-[#05060a] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] ring-1 ring-white/10 ${
-            phoneFrame ? "h-full max-h-[860px] w-[min(100%,400px)] p-[10px]" : "h-full w-full"
-          }`}
+          style={{ borderRadius: radius }}
+          className={`relative flex min-h-0 flex-col overflow-hidden bg-[#05060a] ${
+            wide ? "shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)] ring-1 ring-white/10" : ""
+          } ${phoneFrame ? "h-full max-h-[860px] w-[min(100%,400px)] p-[10px]" : "h-full w-full"}`}
         >
-          {!phoneFrame ? (
+          {!phoneFrame && wide ? (
             <div className="flex h-10 shrink-0 items-center gap-3 border-b border-white/10 bg-surface-1 px-4">
               <span className="flex gap-1.5" aria-hidden="true">
                 <span className="size-2.5 rounded-full bg-white/15" />
@@ -773,15 +883,9 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
             </div>
           ) : null}
 
-          <div className={`relative min-h-0 flex-1 overflow-hidden ${phoneFrame ? "rounded-[36px]" : ""}`}>
-            {pane === "code" ? (
-              <div className="h-full overflow-auto bg-[#0b0c12] p-4">
-                <pre className="whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.55] text-[#c9cbe0]">
-                  {codeText || "The page's HTML shows here once it's written."}
-                </pre>
-                <div ref={codeEnd} />
-              </div>
-            ) : previewHtml ? (
+          <div ref={screenRef} className={`relative min-h-0 flex-1 overflow-hidden ${phoneFrame ? "rounded-[36px]" : ""}`}>
+            {/* The page stays loaded under the code view, so switching back is instant. */}
+            {previewHtml ? (
               <PreviewFrame html={previewHtml} streaming={streamingPage !== null} onReport={onReport} />
             ) : run ? (
               <Blueprint label={STAGES[run.mode][stageOf(run).index].label} />
@@ -799,6 +903,39 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
                 </div>
               </div>
             )}
+            {pane === "code" ? (
+              <div className="absolute inset-0 z-10 overflow-auto bg-[#0b0c12] py-3 font-mono text-[12px] leading-[1.6]">
+                {lines.length ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(codeText).catch(() => {});
+                        setCodeCopied(true);
+                        setTimeout(() => setCodeCopied(false), 1600);
+                      }}
+                      className="sticky top-0 z-10 float-right mr-3 flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1.5 font-sans text-[12.5px] text-fg-muted ring-1 ring-line transition-colors hover:text-fg"
+                    >
+                      {codeCopied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+                      {codeCopied ? "Copied" : "Copy"}
+                    </button>
+                    <table className="w-full border-collapse">
+                      <tbody>
+                        {lines.map((line, i) => (
+                          <tr key={i}>
+                            <td className="w-12 select-none pr-4 text-right align-top tabular-nums text-white/20">{i + 1}</td>
+                            <td className="whitespace-pre-wrap break-all pr-4 text-[#c9cbe0]">{line || " "}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </>
+                ) : (
+                  <p className="px-4 font-sans text-[14px] text-fg-subtle">The page&apos;s HTML shows here once it&apos;s written.</p>
+                )}
+                <div ref={codeEnd} />
+              </div>
+            ) : null}
           </div>
 
           {/* What's happening, over the page while it's built or changed. */}
@@ -835,13 +972,24 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.4 }}
                 className="pointer-events-none absolute inset-0 overflow-hidden"
-                style={{ borderRadius: phoneFrame ? 46 : 16 }}
+                style={{ borderRadius: radius }}
               >
                 <div className="absolute inset-0 bg-black/10 backdrop-blur-[1.5px]" />
                 <div className="builder-sweep absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
               </m.div>
             ) : null}
           </AnimatePresence>
+
+          {/* While the divider is dragged: the iframe mustn't swallow the pointer, and the page's width is shown. */}
+          {dragging ? (
+            <div className="absolute inset-0 z-20 cursor-col-resize">
+              {!phoneFrame && frameWidth ? (
+                <span className="absolute right-3 top-14 rounded-full bg-bg/90 px-3 py-1 text-[12.5px] tabular-nums text-fg ring-1 ring-line">
+                  {frameWidth} px
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </m.div>
       </div>
     </section>
@@ -858,8 +1006,8 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
           >
             <ArrowLeft className="size-[18px]" aria-hidden="true" />
           </Link>
-          <LogoMark className="size-6 shrink-0" />
-          <span className="truncate text-[15px] font-semibold">{title}</span>
+          <LogoMark className="hidden size-6 shrink-0 sm:block" />
+          <span className="min-w-[3.5rem] truncate text-[15px] font-semibold">{title}</span>
           <span
             className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[12px] font-medium sm:inline ${
               published && !dirty ? "bg-mehndi/15 text-mehndi" : "bg-white/[0.06] text-fg-subtle"
@@ -1120,9 +1268,37 @@ export function Builder({ initial }: { initial: BuilderInitial }) {
         onClose={() => setCheckout(null)}
       />
 
-      <div className="flex min-h-0 flex-1">
-        <div className={`min-h-0 w-full flex-col border-line lg:flex lg:w-[400px] lg:shrink-0 lg:border-r ${view === "chat" ? "flex" : "hidden"}`}>
+      <div
+        className={`flex min-h-0 flex-1 ${dragging ? "cursor-col-resize select-none" : ""}`}
+        style={{ "--chat-w": `${chatWidth}px` } as CSSProperties}
+      >
+        <div className={`min-h-0 w-full flex-col lg:flex lg:w-[var(--chat-w)] lg:shrink-0 ${view === "chat" ? "flex" : "hidden"}`}>
           {chat}
+        </div>
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize chat and preview"
+          aria-valuemin={CHAT_WIDTH.min}
+          aria-valuemax={CHAT_WIDTH.max}
+          aria-valuenow={chatWidth}
+          tabIndex={0}
+          onPointerDown={onSplitDown}
+          onPointerMove={onSplitMove}
+          onPointerUp={onSplitUp}
+          onPointerCancel={onSplitUp}
+          onKeyDown={onSplitKey}
+          onDoubleClick={() => resizeTo(CHAT_WIDTH.initial)}
+          title="Drag to resize. Double-click to reset."
+          className="group relative z-30 hidden w-px shrink-0 cursor-col-resize touch-none bg-line outline-none lg:block"
+        >
+          <span className="absolute inset-y-0 -left-2 -right-2" aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            className={`absolute left-1/2 top-1/2 h-9 w-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-line-strong transition-[opacity,background-color] duration-200 group-hover:opacity-100 group-focus-visible:bg-fg-muted group-focus-visible:opacity-100 ${
+              dragging ? "bg-fg-muted opacity-100" : "bg-surface-3 opacity-0"
+            }`}
+          />
         </div>
         <div className={`min-h-0 flex-1 lg:flex ${view === "preview" ? "flex" : "hidden"}`}>{preview}</div>
       </div>
